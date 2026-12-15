@@ -1,0 +1,12 @@
+{
+  "name": "Skills Radar",
+  "short_name": "Skills Radar",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0d2442",
+  "theme_color": "#0f2435",
+  "icons": [
+    { "src": "/favicon.svg?v=3", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "/favicon.ico?v=3", "sizes": "16x16 24x24 32x32 48x48 64x64 128x128 256x256", "type": "image/x-icon" }
+  ]
+}

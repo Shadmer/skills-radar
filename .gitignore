@@ -1,0 +1,13 @@
+node_modules/
+dist/
+build/
+.vite/
+*.log
+.env
+.env.*
+!.env.example
+inbox/
+tmp/
+.DS_Store
+Thumbs.db
+radar.local.json

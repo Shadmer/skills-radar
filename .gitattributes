@@ -1,0 +1,16 @@
+# Keep release inputs identical across Windows and Linux checkouts.
+radar.config.example.json text eol=lf
+radar.config.json text eol=lf
+launcher/*.cs text eol=lf
+docs/*.jpg binary
+web/public/*.ico binary
+LICENSE text eol=lf
+*.md text eol=lf
+*.yaml text eol=lf
+web/index.html text eol=lf
+web/public/*.svg text eol=lf
+web/public/*.webmanifest text eol=lf
+launcher/*.sh text eol=lf
+launcher/radar text eol=lf
+launcher/*.cmd text eol=crlf
+launcher/*.vbs text eol=crlf

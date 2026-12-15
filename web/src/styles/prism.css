@@ -1,0 +1,200 @@
+/* The index scrolls on the outside edge, leaving the seam free for the selected tile. */
+.prism-browser {
+  --tile: clamp(66px, 7.8vh, 84px);
+  --overhang: 14px;
+  --strip: calc(var(--tile) - var(--overhang));
+  --pad: clamp(22px, 2.7vw, 56px);
+  display: grid;
+  grid-template-columns: minmax(0, 44fr) minmax(0, 56fr);
+  grid-template-rows: minmax(0, 1fr);
+  flex: 1 1 0;
+  min-height: 0;
+  isolation: isolate;
+  border: 1px solid var(--glass-line);
+  box-shadow: var(--shadow-sm);
+}
+
+.prism-list, .prism-detail {
+  overflow: auto;
+  overscroll-behavior: contain;
+  min-width: 0;
+  min-height: 0;
+}
+
+.prism-list {
+  direction: rtl;
+  margin-right: calc(-1 * var(--overhang));
+  z-index: 1;
+  background: linear-gradient(to left, transparent var(--overhang),
+    var(--frost-spine) var(--overhang) var(--tile), var(--glass) var(--tile));
+}
+
+.prism-group-title {
+  direction: ltr;
+  width: calc(100% - var(--overhang));
+  margin-right: var(--overhang);
+  padding: 18px calc(var(--strip) + 10px) 8px clamp(14px, 1.65vw, 36px);
+  font: 600 0.72rem/1.35 var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--ink-secondary);
+  box-shadow: inset 0 -1px var(--glass-line);
+}
+
+.prism-row {
+  direction: ltr;
+  width: calc(100% - var(--overhang));
+  margin-right: var(--overhang);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--strip);
+  min-height: var(--tile);
+  align-items: stretch;
+  text-align: left;
+  border: 0;
+  padding: 0;
+  background: none;
+  cursor: pointer;
+  box-shadow: inset 0 -1px var(--glass-line);
+  transition: background var(--ease-fast);
+}
+
+.prism-row:hover { background: var(--glass-hover); }
+.prism-row:focus-visible, .prism-detail:focus-visible { outline-offset: -3px; }
+
+.prism-label {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  padding: 10px clamp(14px, 1.65vw, 36px);
+  overflow-wrap: anywhere;
+}
+
+.prism-row-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  color: var(--ink-primary);
+}
+
+.prism-row-badge {
+  flex: none;
+  max-width: 100%;
+  white-space: normal;
+  font-size: 0.7rem;
+  padding: 1px 6px;
+}
+
+.prism-label strong { line-height: 1.28; font-size: clamp(15px, 1.07vw, 20px); font-weight: 450; }
+.prism-row-sub { color: var(--ink-secondary); font-size: var(--text-sm); }
+
+.prism-symbol {
+  display: grid;
+  place-items: center;
+  color: var(--frost-spine-ink);
+  align-self: stretch;
+  border-bottom: 1px solid var(--frost-spine-line);
+  transition: background var(--ease-fast), color var(--ease-fast);
+}
+
+.prism-row[aria-current] { background: var(--selection); }
+.prism-row[aria-current] strong { font-weight: 650; }
+.prism-row[aria-current] .prism-symbol {
+  position: relative;
+  align-self: center;
+  width: var(--tile);
+  height: var(--tile);
+  background: var(--frost-tile);
+  color: var(--frost-ink);
+  box-shadow: 0 5px 16px #041e3426;
+  border: none;
+}
+.prism-row[aria-current] .prism-symbol svg { width: 28px; height: 28px; }
+
+.prism-detail {
+  background: var(--reading);
+  padding: var(--pad) var(--pad) var(--pad) calc(var(--pad) + var(--overhang));
+  overflow-wrap: anywhere;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 18px;
+  font-size: clamp(15px, 1.08vw, 19px);
+}
+
+.prism-detail > * { flex-shrink: 0; min-width: 0; }
+.prism-detail :is(.library-details, .library-source, .panel-subtitle, .item-desc) { font-size: var(--text-base); }
+.prism-detail :is(.library-details > summary, .btn-sm) { font-size: var(--text-sm); }
+.prism-detail .btn-primary { min-height: 42px; padding-inline: 18px; font-size: var(--text-base); }
+.prism-detail > .library-actions { padding-top: 16px; border-top: 1px solid var(--border-default); gap: 10px; }
+.prism-detail .library-note { padding-top: 8px; }
+.prism-detail .library-note p { white-space: pre-wrap; }
+.prism-detail p { max-width: 68ch; margin: 0; }
+.prism-detail .library-details p { max-width: 80ch; margin-top: 10px; }
+.prism-detail .library-details summary { width: fit-content; }
+
+.prism-kicker-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.prism-kicker-row .badge { max-width: 100%; white-space: normal; }
+
+.prism-kicker {
+  margin: 0;
+  color: var(--accent-primary);
+  font: 500 var(--text-xs)/1.5 var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: .1em;
+}
+
+.prism-title {
+  margin: 0;
+  color: var(--ink-primary);
+  font: 550 clamp(1.7rem, 2.25vw, 3rem)/1.14 var(--font-display);
+  letter-spacing: -.025em;
+}
+
+.prism-code { font: var(--text-sm)/1.5 var(--font-mono); color: var(--ink-secondary); }
+.prism-presence { display: flex; flex-wrap: wrap; gap: 8px 18px; }
+.prism-presence span { color: var(--ink-secondary); }
+.prism-presence strong { font-weight: 600; }
+.prism-lead { display: grid; gap: 8px; }
+.prism-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.prism-detail .library-source { flex-direction: row; flex-wrap: wrap; gap: 6px 12px; }
+
+@media (max-width: 960px) {
+  .prism-browser {
+    --tile: 54px;
+    --overhang: 9px;
+    --pad: 18px;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .prism-list {
+    direction: ltr;
+    margin-right: 0;
+    background: linear-gradient(to right, var(--frost-spine) var(--strip), var(--glass) var(--strip));
+  }
+  .prism-group-title {
+    width: 100%;
+    margin-right: 0;
+    padding: 14px 16px 6px calc(var(--strip) + 20px);
+  }
+  .prism-row { width: 100%; margin: 0; grid-template-columns: var(--strip) minmax(0,1fr); }
+  .prism-label { padding: 12px 16px 12px 20px; }
+  .prism-symbol { grid-column: 1; grid-row: 1; }
+  .prism-row[aria-current] .prism-symbol { align-self: end; transform: translateY(var(--overhang)); }
+  .prism-row[aria-current] .prism-symbol svg { width: 23px; height: 23px; }
+  .prism-detail { overflow: visible; padding: 12px var(--pad) 24px; gap: 14px; background: var(--bg-surface); }
+  .prism-back { align-self: flex-start; }
+  .prism-detail > .library-actions { padding-top: 12px; }
+  .prism-title { font-size: 1.55rem; }
+}
+
+@media (forced-colors: active) {
+  .prism-row[aria-current] .prism-symbol { outline: 3px solid Highlight; outline-offset: -3px; }
+  .prism-row[aria-current] strong { text-decoration: underline; }
+}

@@ -1,0 +1,80 @@
+/* Home Library & Summary Dialog */
+[data-section='home'] .radar-field {
+  --radar-size: clamp(310px, 30vw, 600px);
+  width: var(--radar-size);
+  aspect-ratio: 1;
+  position: absolute;
+  top: calc(var(--topbar-height) + clamp(76px, 10vh, 125px));
+  right: 16%;
+  transform: translate(50%, -50%);
+  border-radius: 50%;
+  color: var(--accent-primary);
+  background:
+    radial-gradient(circle, var(--ink-primary) 3px, transparent 4px),
+    radial-gradient(circle at 75% 38%, currentColor 3px, transparent 4px),
+    radial-gradient(circle at 33% 55%, currentColor 2px, transparent 3px),
+    radial-gradient(circle at 59% 62%, currentColor 2px, transparent 3px),
+    repeating-radial-gradient(circle, transparent 0 9%, var(--frost-edge) 9.2% 9.5%, transparent 9.7% 10%),
+    conic-gradient(from 6deg, transparent, var(--frost-edge) 51deg, transparent 51.4deg);
+  mask-image: radial-gradient(circle, #000 45%, transparent 71%);
+}
+.radar-field::after {
+  content: '';
+  position: absolute;
+  inset: 5%;
+  background: linear-gradient(90deg, transparent 49.9%, var(--frost-edge) 50%, transparent 50.3%),
+    linear-gradient(transparent 49.9%, var(--frost-edge) 50%, transparent 50.3%);
+}
+
+.home-mast { padding-top: clamp(0px, 1vh, 12px); }
+.home-mast h1 {
+  font: 480 clamp(34px, 3.25vw, 64px)/1.07 var(--font-display);
+  letter-spacing: -.035em;
+  margin: 0;
+}
+.search-results { display: flex; align-items: center; gap: 10px; justify-content: space-between; flex-wrap: wrap; }
+.search-results h2 { font-size: var(--text-lg); }
+.search-results-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+
+.summary-dialog {
+  width: min(94vw, 760px);
+  max-height: 88vh;
+  padding: 0;
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-default);
+}
+
+.summary-dialog[open] {
+  transition: opacity var(--motion-enter) var(--motion-ease), transform var(--motion-enter) var(--motion-ease);
+}
+
+@starting-style {
+  .summary-dialog[open] {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+}
+
+.summary-dialog::backdrop {
+  background: var(--bg-backdrop);
+  transition: opacity var(--motion-enter) var(--motion-ease);
+}
+
+@starting-style {
+  .summary-dialog::backdrop {
+    opacity: 0;
+  }
+}
+
+.summary-dialog .prompt-preview {
+  max-height: 52vh;
+  overflow: auto;
+}
+
+@media (max-width: 740px), (max-height: 640px) {
+  .home-mast { padding-top: 0; }
+  .home-mast h1 { font-size: 26px; margin-bottom: 6px; }
+  [data-section='home'] .radar-field { opacity: .7; --radar-size: 225px; }
+}

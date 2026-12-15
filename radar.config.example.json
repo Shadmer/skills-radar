@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "server": {
+    "host": "127.0.0.1",
+    "port": 4387
+  },
+  "paths": {
+    "globalAgentsDir": "~/.agents",
+    "catalogNotesFile": "~/.agents/catalog-notes.json",
+    "playbooksFile": "~/.agents/playbooks.json",
+    "kitsDir": "~/.agents/kits-archive",
+    "pluginsWorkshopDir": "~/.agents/plugins-workshop",
+    "accountReleasesFile": "~/.agents/plugins-workshop/account-releases.json"
+  },
+  "harnesses": {
+    "antigravity": {
+      "enabled": true,
+      "configDir": "~/.gemini/config",
+      "builtinSkillsDir": "~/.gemini/antigravity/builtin/skills"
+    },
+    "codex": {
+      "enabled": true,
+      "homeDir": "~/.codex"
+    },
+    "claudeCode": {
+      "enabled": true,
+      "homeDir": "~/.claude"
+    },
+    "cursor": {
+      "enabled": true,
+      "homeDir": "~/.cursor"
+    }
+  },
+  "projects": {
+    "roots": [],
+    "excludeDirs": [
+      "node_modules", ".git", "dist", "build", ".vite", ".next",
+      ".venv", "venv", "__pycache__", "target", "demos", "packages",
+      "coverage", ".cache", "tools"
+    ],
+    "excludePaths": [],
+    "manualPaths": [],
+    "agentMarkers": [
+      "AGENTS.md", "CLAUDE.md", ".agents", ".cursor"
+    ]
+  },
+  "security": {
+    "maxFileBytes": 524288,
+    "allowedTextExtensions": [".md", ".txt", ".json", ".toml", ".yaml", ".yml", ".ps1", ".sh"],
+    "blockedFileNames": [
+      ".env", "credentials.json", "secrets.json", "auth.json",
+      ".npmrc", ".netrc", "id_rsa", "id_ed25519"
+    ],
+    "blockedExtensions": [".pem", ".key", ".p12", ".pfx", ".jks"],
+    "secretKeyPattern": "(token|secret|password|passwd|api[_-]?key|auth(?!or$)|bearer|cookie|private[_-]?key|credential)",
+    "redactBlocks": ["env", "headers", "http_headers", "httpHeaders", "auth", "credentials"]
+  },
+  "cache": {
+    "scanTtlMs": 30000,
+    "projectsTtlMs": 60000
+  }
+}

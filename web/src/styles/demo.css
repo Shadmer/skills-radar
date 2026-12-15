@@ -1,0 +1,28 @@
+.demo-entry, .demo-banner a { text-decoration: none; }
+
+.demo-banner {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 10px;
+  padding: 7px var(--gutter);
+  background: var(--accent-primary-soft);
+  color: var(--accent-primary);
+  border-bottom: 1px solid var(--accent-primary-border);
+  font-size: var(--text-sm);
+}
+
+.demo-banner span { color: var(--ink-secondary); }
+.demo-banner a { margin-inline-start: auto; }
+.demo-answer { margin-top: 14px; max-width: 62ch; }
+.demo-answer summary { width: fit-content; color: var(--accent-primary); cursor: pointer; font-weight: 600; }
+.demo-answer p { margin: 8px 0; }
+
+@media (max-width: 750px) {
+  .demo-banner span { display: none; }
+}
+@media (max-width: 390px) {
+  .demo-banner > svg { display: none; }
+  .demo-banner { padding-inline: 8px; gap: 4px; }
+  .demo-banner a { padding-inline: 6px; }
+}

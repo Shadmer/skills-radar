@@ -1,0 +1,91 @@
+.hook-empty-panel {
+  display: grid;
+  gap: 16px;
+  padding: 20px;
+}
+
+.hook-empty-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.hook-empty-head svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--accent-primary);
+}
+
+.hook-guide-wrap {
+  display: grid;
+  gap: 14px;
+}
+
+.hook-guide-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+  gap: 12px;
+}
+
+.hook-guide-card {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+}
+
+.hook-guide-card h3 {
+  margin: 0;
+  font-size: var(--text-base);
+  color: var(--ink-primary);
+}
+
+.hook-guide-paths {
+  margin: 0;
+  padding-inline-start: 16px;
+  display: grid;
+  gap: 4px;
+  font-size: var(--text-xs);
+  color: var(--ink-secondary);
+}
+
+.hook-meta-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+}
+
+.hook-meta-grid > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.hook-command {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.hook-table-cmd {
+  display: inline-block;
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+
+.filter-toggle-btn.is-active {
+  background: var(--accent-primary-soft);
+  border-color: var(--accent-primary-border);
+  color: var(--accent-primary);
+  font-weight: 600;
+}

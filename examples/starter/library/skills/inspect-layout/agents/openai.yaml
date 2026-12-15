@@ -1,0 +1,3 @@
+interface:
+  display_name: "Найти точку входа"
+  short_description: "Сверить список файлов с инструкцией запуска"

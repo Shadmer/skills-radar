@@ -1,0 +1,3 @@
+interface:
+  display_name: "Проверить проект перед стартом"
+  short_description: "Найти ошибку в README и предложить точную правку"

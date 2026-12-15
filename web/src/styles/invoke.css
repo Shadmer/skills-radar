@@ -1,0 +1,36 @@
+.invoke-box {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+  padding: clamp(12px, 1.25vw, 22px);
+  border-left: 3px solid var(--accent-primary);
+  background: color-mix(in srgb, var(--accent-primary-soft) 46%, var(--bg-surface));
+}
+
+.invoke-box-label {
+  color: var(--accent-primary);
+  font-weight: 600;
+  font-size: var(--text-sm);
+}
+
+.invoke-box-body {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+}
+
+.invoke-box-text {
+  flex: 1 1 max-content;
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: var(--text-sm)/1.6 var(--font-mono);
+  user-select: all;
+}
+
+.invoke-box-detail {
+  font-size: var(--text-sm);
+  color: var(--ink-secondary);
+  overflow-wrap: anywhere;
+}
