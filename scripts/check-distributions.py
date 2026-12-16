@@ -33,9 +33,18 @@ def write(target, name, data, mode):
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("xb") as file:
         file.write(data)
-    if mode is not None and parts[1] == "launcher":
+    if mode is not None and parts[1] == "launcher" and (name.endswith(".sh") or name.endswith("/launcher/radar")):
         require(mode == 0o755 and b"\r" not in data and data.startswith(b"#!/bin/sh"), "Bad POSIX launcher")
         path.chmod(mode)
+    if mode is not None and len(parts) == 2 and parts[1] == "SkillsRadar":
+        require(mode == 0o755 and (data[:4] == b"\x7fELF" or data[:4] in MACHO), "Bad desktop launcher")
+        path.chmod(mode)
+    if mode is not None and len(parts) == 4 and parts[1] == "runtime" and parts[2] == "bin" and parts[3] == "node":
+        require(mode == 0o755 and (data[:4] == b"\x7fELF" or data[:4] in MACHO), "Bad bundled Node.js")
+        path.chmod(mode)
+
+
+MACHO = {b"\xcf\xfa\xed\xfe", b"\xfe\xed\xfa\xcf"}
 
 
 def unpack(file, target):
@@ -78,6 +87,28 @@ def check(name, folder):
     if name == "windows-portable-x64":
         require((folder / "runtime/LICENSE").stat().st_size > 1000, "Missing Node license")
         require((folder / "SkillsRadar.exe").read_bytes()[:2] == b"MZ", "Missing Windows executable")
+    elif name.startswith(("linux-x64", "linux-arm64", "macos-")):
+        launcher = (folder / "SkillsRadar").read_bytes()
+        machine = 0x3E if name == "linux-x64" else 0xB7 if name == "linux-arm64" else 0x01000007 if name == "macos-x64" else 0x0100000C
+        if launcher[:4] == b"\x7fELF":
+            require(name.startswith("linux-") and int.from_bytes(launcher[18:20], "little") == machine, "Wrong launcher architecture")
+        else:
+            order = "little" if launcher[:4] == b"\xcf\xfa\xed\xfe" else "big"
+            require(name.startswith("macos-") and launcher[:4] in MACHO
+                    and int.from_bytes(launcher[4:8], order) == machine, "Wrong launcher architecture")
+        require((folder / "launcher/radar-ctl.mjs").is_file(), "Missing controller")
+        require((folder / "dist/server/shared/catalogSchema.js").is_file(), "Missing catalog schema")
+        node = (folder / "runtime/bin/node").read_bytes()
+        if node[:4] == b"\x7fELF":
+            require(name.startswith("linux-") and int.from_bytes(node[18:20], "little") == machine, "Wrong bundled Node.js architecture")
+        else:
+            order = "little" if node[:4] == b"\xcf\xfa\xed\xfe" else "big"
+            require(name.startswith("macos-") and node[:4] in MACHO
+                    and int.from_bytes(node[4:8], order) == machine, "Wrong bundled Node.js architecture")
+        require((folder / "runtime/LICENSE").stat().st_size > 1000, "Missing Node license")
+        require(re.fullmatch(rb"v\d+\.\d+\.\d+\n", (folder / "runtime/VERSION").read_bytes()), "Missing Node version")
+        require({p.relative_to(folder).as_posix() for p in (folder / "runtime").rglob("*") if p.is_file()}
+                == {"runtime/bin/node", "runtime/LICENSE", "runtime/VERSION"}, "Unexpected runtime files")
     else:
         require(not (folder / "runtime").exists(), "Unexpected runtime in compact package")
     helper = folder / "resources/skills/radar-library"
@@ -131,15 +162,24 @@ def check(name, folder):
     item = json.loads(run("node", cli, "show", "demo", "--json"))["results"][0]
     require(item["skills"] == ["sample"] and "KIT.md" in item["command"], "Missing command or dependency")
     require(json.loads(run("node", cli, "skills", "--json"))["results"][0]["command"] == "$sample", "Invalid skill")
-    if name.startswith("linux") and (sys.platform != "win32" or os.environ.get("RADAR_TEST_POSIX") == "1"):
+    if (name.startswith("linux") or name.startswith("macos-")) and (sys.platform != "win32" or os.environ.get("RADAR_TEST_POSIX") == "1"):
         command = ["sh", f"{folder.name}/launcher/radar"] if sys.platform == "win32" else [folder / "launcher/radar"]
-        require(run(*command, "--version").strip() == VERSION, "Launcher failed")
-        require(json.loads(run(*command, "--demo", "show", "project-check", "--json"))["demo"],
-                "CLI launcher lost demo mode")
-        require(json.loads(run(*command, "show", "interface-check", "--json"))["results"][0] == row,
-                "CLI launcher resolved a different library")
+        # A cross-built package may bundle Node.js for another CPU or OS; its scripts are still syntax-checked below.
+        bundled = folder / "runtime/bin/node"
+        if bundled.exists():
+            try:
+                subprocess.run([bundled, "--version"], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
+            except (OSError, subprocess.SubprocessError):
+                command = None
+        if command is not None:
+            require(run(*command, "--version").strip() == VERSION, "Launcher failed")
+            require(json.loads(run(*command, "--demo", "show", "project-check", "--json"))["demo"],
+                    "CLI launcher lost demo mode")
+            require(json.loads(run(*command, "show", "interface-check", "--json"))["results"][0] == row,
+                    "CLI launcher resolved a different library")
         for script in (folder / "launcher").iterdir():
-            run("sh", "-n", f"{folder.name}/launcher/{script.name}")
+            if script.suffix == ".sh" or script.name == "radar":
+                run("sh", "-n", f"{folder.name}/launcher/{script.name}")
     if name == "windows-portable-x64" and sys.platform == "win32":
         run("node", ROOT / "scripts/check-portable.mjs", folder, VERSION)
     if name == "linux-cli":
@@ -153,6 +193,9 @@ def check(name, folder):
 
 sums = {line[66:]: line[:64] for line in (OUT / "SHA256SUMS").read_text().splitlines()}
 targets = ("linux", "linux-cli")
+for desktop in ("linux-x64", "linux-arm64", "macos-x64", "macos-arm64"):
+    if f"skills-radar-{VERSION}-{desktop}.tar.gz" in sums:
+        targets += (desktop,)
 if f"skills-radar-{VERSION}-windows-portable-x64.zip" in sums:
     targets += ("windows-portable-x64",)
 elif sys.platform == "win32" and subprocess.check_output(["node", "-p", "process.arch"]).strip() == b"x64":

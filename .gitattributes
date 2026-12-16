@@ -1,7 +1,8 @@
 # Keep release inputs identical across Windows and Linux checkouts.
 radar.config.example.json text eol=lf
 radar.config.json text eol=lf
-launcher/*.cs text eol=lf
+launcher/**/*.cs text eol=lf
+launcher/**/*.csproj text eol=lf
 docs/*.jpg binary
 web/public/*.ico binary
 LICENSE text eol=lf

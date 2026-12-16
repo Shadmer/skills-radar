@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Cross-platform desktop launcher. Published self-contained and single-file, so no .NET is needed to run it. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>SkillsRadar</AssemblyName>
+    <RootNamespace>SkillsRadar</RootNamespace>
+    <Version Condition="'$(Version)' == ''">0.0.0</Version>
+    <Product>Skills Radar</Product>
+    <AssemblyTitle>Skills Radar</AssemblyTitle>
+    <Description>Skills Radar · локальная библиотека ИИ-инструментов</Description>
+    <ApplicationIcon>../../web/public/favicon.ico</ApplicationIcon>
+    <PublishSingleFile>true</PublishSingleFile>
+    <SelfContained>true</SelfContained>
+    <PublishTrimmed>true</PublishTrimmed>
+    <TrimMode>full</TrimMode>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+
+</Project>

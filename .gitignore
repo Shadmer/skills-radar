@@ -11,3 +11,5 @@ tmp/
 .DS_Store
 Thumbs.db
 radar.local.json
+launcher/**/bin/
+launcher/**/obj/
