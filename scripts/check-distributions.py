@@ -2,6 +2,7 @@
 from hashlib import sha256
 import json
 import os
+import platform as host
 from pathlib import Path, PurePosixPath
 import re
 import subprocess
@@ -16,6 +17,9 @@ VERSION = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))["versi
 if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", VERSION):
     raise ValueError("Invalid version")
 OUT = ROOT / "dist" / "packages" / VERSION
+HOST_OS = {"darwin": "macos", "linux": "linux", "win32": "windows-portable"}.get(sys.platform)
+HOST_CPU = {"amd64": "x64", "x86_64": "x64", "arm64": "arm64", "aarch64": "arm64"}.get(host.machine().lower())
+NATIVE = f"{HOST_OS}-{HOST_CPU}"
 
 
 def require(ok, message):
@@ -84,6 +88,13 @@ def check_demo(folder):
 
 
 def check(name, folder):
+    desktop = name not in ("linux", "linux-cli")
+    if desktop:
+        require(re.search(rb"\.NET \d+\.\d+\.\d+\n", (folder / "THIRD-PARTY-NOTICES.txt").read_bytes()),
+                "Missing runtime notices")
+        for module in ("radar-ctl.mjs", "radar-process.mjs"):
+            require((folder / "launcher" / module).is_file(), f"Missing {module}")
+        require((folder / "dist/server/shared/catalogSchema.js").is_file(), "Missing catalog schema")
     if name == "windows-portable-x64":
         require((folder / "runtime/LICENSE").stat().st_size > 1000, "Missing Node license")
         require((folder / "SkillsRadar.exe").read_bytes()[:2] == b"MZ", "Missing Windows executable")
@@ -96,8 +107,6 @@ def check(name, folder):
             order = "little" if launcher[:4] == b"\xcf\xfa\xed\xfe" else "big"
             require(name.startswith("macos-") and launcher[:4] in MACHO
                     and int.from_bytes(launcher[4:8], order) == machine, "Wrong launcher architecture")
-        require((folder / "launcher/radar-ctl.mjs").is_file(), "Missing controller")
-        require((folder / "dist/server/shared/catalogSchema.js").is_file(), "Missing catalog schema")
         node = (folder / "runtime/bin/node").read_bytes()
         if node[:4] == b"\x7fELF":
             require(name.startswith("linux-") and int.from_bytes(node[18:20], "little") == machine, "Wrong bundled Node.js architecture")
@@ -111,11 +120,14 @@ def check(name, folder):
                 == {"runtime/bin/node", "runtime/LICENSE", "runtime/VERSION"}, "Unexpected runtime files")
     else:
         require(not (folder / "runtime").exists(), "Unexpected runtime in compact package")
-    helper = folder / "resources/skills/radar-library"
-    expected = {"SKILL.md", "agents/openai.yaml", "references/format.md"}
-    require({p.relative_to(helper).as_posix() for p in helper.rglob("*") if p.is_file()} == expected,
+    helpers = folder / "resources/skills"
+    expected = {"kit-curator/references/format.md"}
+    for helper in ("kit-curator", "library-care"):
+        expected.update({f"{helper}/SKILL.md", f"{helper}/agents/openai.yaml"})
+        text = (helpers / helper / "SKILL.md").read_text("utf-8")
+        require(f"name: {helper}\n" in text and "radar-type: radar" in text, "Missing helper marker")
+    require({p.relative_to(helpers).as_posix() for p in helpers.rglob("*") if p.is_file()} == expected,
             "Missing or unexpected Radar helper files")
-    require("radar-type: radar" in (helper / "SKILL.md").read_text("utf-8"), "Missing helper marker")
     require((folder / "radar.config.json").read_bytes() == (ROOT / "radar.config.example.json").read_bytes(), "Local settings leak")
     sample = folder / "test library"
     kit = sample / "kits" / "demo"
@@ -164,14 +176,7 @@ def check(name, folder):
     require(json.loads(run("node", cli, "skills", "--json"))["results"][0]["command"] == "$sample", "Invalid skill")
     if (name.startswith("linux") or name.startswith("macos-")) and (sys.platform != "win32" or os.environ.get("RADAR_TEST_POSIX") == "1"):
         command = ["sh", f"{folder.name}/launcher/radar"] if sys.platform == "win32" else [folder / "launcher/radar"]
-        # A cross-built package may bundle Node.js for another CPU or OS; its scripts are still syntax-checked below.
-        bundled = folder / "runtime/bin/node"
-        if bundled.exists():
-            try:
-                subprocess.run([bundled, "--version"], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
-            except (OSError, subprocess.SubprocessError):
-                command = None
-        if command is not None:
+        if not desktop or name == NATIVE:
             require(run(*command, "--version").strip() == VERSION, "Launcher failed")
             require(json.loads(run(*command, "--demo", "show", "project-check", "--json"))["demo"],
                     "CLI launcher lost demo mode")
@@ -180,27 +185,29 @@ def check(name, folder):
         for script in (folder / "launcher").iterdir():
             if script.suffix == ".sh" or script.name == "radar":
                 run("sh", "-n", f"{folder.name}/launcher/{script.name}")
-    if name == "windows-portable-x64" and sys.platform == "win32":
-        run("node", ROOT / "scripts/check-portable.mjs", folder, VERSION)
+    if name == NATIVE:
+        subprocess.run(["node", ROOT / "scripts/check-portable.mjs", folder, VERSION], cwd=folder.parent,
+                       check=True, timeout=90)
     if name == "linux-cli":
         require(b'--mode setup' in (folder / "README.md").read_bytes(), "Missing CLI instructions")
         require(not (folder / "dist/web").exists(), "Web UI in CLI-only package")
         require(not (folder / "dist/server/server/index.js").exists(), "Server in CLI-only package")
     else:
-        run("node", ROOT / "scripts/check-runtime.mjs", folder, VERSION)
+        run("node", ROOT / "scripts/check-runtime.mjs", folder, VERSION,
+            "cross" if desktop and name != NATIVE else "native")
     require(snapshot() == original, "Library changed during scan")
 
 
-sums = {line[66:]: line[:64] for line in (OUT / "SHA256SUMS").read_text().splitlines()}
+lines = (OUT / "SHA256SUMS").read_text().splitlines()
+sums = {line[66:]: line[:64] for line in lines}
 targets = ("linux", "linux-cli")
-for desktop in ("linux-x64", "linux-arm64", "macos-x64", "macos-arm64"):
-    if f"skills-radar-{VERSION}-{desktop}.tar.gz" in sums:
-        targets += (desktop,)
-if f"skills-radar-{VERSION}-windows-portable-x64.zip" in sums:
-    targets += ("windows-portable-x64",)
-elif sys.platform == "win32" and subprocess.check_output(["node", "-p", "process.arch"]).strip() == b"x64":
-    raise ValueError("Missing portable Windows package")
-require(len(sums) == len(targets), "Unexpected distribution manifest")
+if len(sums) > 2 or "--full" in sys.argv:
+    targets += ("linux-x64", "linux-arm64", "macos-x64", "macos-arm64")
+    if NATIVE == "windows-portable-x64" or f"skills-radar-{VERSION}-windows-portable-x64.zip" in sums:
+        targets += ("windows-portable-x64",)
+    if "--full" in sys.argv:
+        require(NATIVE in targets, f"No native check available for {NATIVE}")
+require(len(lines) == len(sums) == len(targets), "Unexpected distribution manifest")
 with tempfile.TemporaryDirectory(prefix="radar package ") as temp:
     for platform in targets:
         prefix = f"skills-radar-{VERSION}-{platform}"
@@ -209,4 +216,4 @@ with tempfile.TemporaryDirectory(prefix="radar package ") as temp:
         root = Path(temp).resolve() / prefix
         unpack(archive, root)
         check(platform, root)
-        print(f"OK {platform}")
+        print(f"OK {platform}" + (" (native launcher tested)" if platform == NATIVE else ""))

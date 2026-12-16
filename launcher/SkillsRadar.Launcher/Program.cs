@@ -19,9 +19,7 @@ internal static class SkillsRadar
             if (node is null || !File.Exists(controller) ||
                 !File.Exists(Path.Combine(home, "dist", "web", "index.html")) ||
                 !File.Exists(Path.Combine(home, "dist", "server", "server", "index.js")))
-                throw new FileNotFoundException(windows
-                    ? "Распакуйте ZIP целиком. Оставьте SkillsRadar.exe рядом с папками runtime, dist и launcher."
-                    : "Распакуйте архив целиком. Оставьте SkillsRadar рядом с папками dist и launcher. Нужен Node.js 20.12 или новее в PATH.");
+                throw new FileNotFoundException("Распакуйте архив целиком. Оставьте лаунчер рядом с папками runtime, dist и launcher.");
 
             var launch = new ProcessStartInfo
             {
@@ -30,7 +28,7 @@ internal static class SkillsRadar
                 UseShellExecute = false,
                 CreateNoWindow = true,
                 RedirectStandardError = true,
-                RedirectStandardOutput = !OperatingSystem.IsWindows(),
+                RedirectStandardOutput = true,
             };
             launch.ArgumentList.Add(controller);
             launch.ArgumentList.Add(stop ? "stop" : "start");
@@ -45,12 +43,13 @@ internal static class SkillsRadar
             }
             using var child = Process.Start(launch) ?? throw new InvalidOperationException("Не удалось запустить Node.js.");
             // Read the redirected output before waiting, so a full pipe cannot block the controller.
-            var stdout = child.StandardOutput.ReadToEndAsync();
+            var output = child.StandardOutput.ReadToEndAsync();
             string error = child.StandardError.ReadToEnd();
             child.WaitForExit();
+            string stdout = output.GetAwaiter().GetResult();
             // In a terminal, keep the controller's own messages visible, as the .cmd launchers do.
             if (!windows && !Console.IsOutputRedirected)
-                Console.WriteLine(stdout.Result.TrimEnd());
+                Console.WriteLine(stdout.TrimEnd());
             if (child.ExitCode != 0 && !silent)
                 ShowError(child.ExitCode == 2
                     ? "Уже запущена другая версия. Завершите её лаунчером из прежней папки: " +

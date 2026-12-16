@@ -2,6 +2,7 @@ import { FileText } from 'lucide-react';
 import type { PlaybooksResponse, ScanSnapshot, SkillItem } from '../../../shared/contracts/index.js';
 import { collectionPreview, type Collection } from '../../../shared/collections/catalog.js';
 import { favoriteKey, legacyCollections, skillTitle } from '../../../shared/library.js';
+import { matchesName, resolveName, scenariosUsing } from '../utils/skillRelations.js';
 import { canPreviewSkill } from './CatalogActions.js';
 
 export interface SkillLinks {
@@ -15,20 +16,6 @@ interface Props extends SkillLinks {
   skill: SkillItem;
   rememberSkill: (id: string) => void;
   onOpenFile: (path: string, title: string) => void;
-}
-
-// Only names from metadata are matched. Actual paths always come from the scan.
-function matchesName(item: SkillItem, name: string) {
-  const owner = item.pluginName?.split('@')[0];
-  return item.name.toLowerCase() === name
-    || Boolean(owner && (owner + ':' + item.name).toLowerCase() === name);
-}
-
-function resolveName(skills: SkillItem[], name: string) {
-  const key = name.toLowerCase();
-  const matches = skills.filter(item => matchesName(item, key));
-  const local = matches.filter(item => item.origin === 'global');
-  return local.length ? local : matches;
 }
 
 function linkedSkills(skills: SkillItem[], skill: SkillItem) {
@@ -46,9 +33,7 @@ function linkedSkills(skills: SkillItem[], skill: SkillItem) {
 export function SkillConnections({ scan, skill, playbooks, openCollection, openSkill, rememberSkill, onOpenFile }: Props) {
   const files = skill.relatedFiles ?? [];
   const links = linkedSkills(scan.skills, skill);
-  const usedBy = scan.skills.filter(item => item.isScenario && item.id !== skill.id &&
-    item.skillRefs?.some(ref => matchesName(skill, ref.toLowerCase()) &&
-      (skill.origin === 'global' || resolveName(scan.skills, ref).some(match => match.id === skill.id))));
+  const usedBy = scenariosUsing(scan.skills, skill);
   const legacy = legacyCollections(scan, playbooks).filter(item =>
     item.skills.some(ref => matchesName(skill, ref.name.toLowerCase())));
 

@@ -150,6 +150,14 @@
   border-bottom: 0;
 }
 
+.library-table .library-group td {
+  color: var(--ink-secondary);
+  background: var(--bg-subtle);
+  font: 600 0.72rem/1.35 var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
 .library-title {
   color: var(--ink-primary);
   font-weight: 600;

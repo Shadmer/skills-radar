@@ -1,4 +1,5 @@
 import type { DocumentRef, ScanWarning } from './common.js';
+import type { InboxInfo } from './config.js';
 import type { HookItem } from './hooks.js';
 import type { NoteKey, NotesCatalog } from './notes.js';
 
@@ -21,6 +22,8 @@ export interface HarnessReport {
 export type SkillOrigin = 'global' | 'harness-plugin' | 'harness-builtin';
 
 export interface SkillItem {
+  /** One-off use by absolute path. Never advertise a bundled helper as installed. */
+  bundledFor?: { root: string; inboxStatus: InboxInfo['status'] };
   /** Bundled exercise only. These skills are not installed in the user's agent. */
   demoProject?: string;
   id: string;

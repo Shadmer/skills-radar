@@ -102,5 +102,6 @@ test('a same-version server without scenario cards is no longer compatible', () 
   const legacy = { app: 'skills-radar', status: 'ok', version: '0.5.0',
     nodeVersion: '24', host: '127.0.0.1', port: 4387, uptimeMs: 2000, catalogSchema: 2 } as const;
   assert.equal(compatibleCatalog(legacy, legacy.version), false);
-  assert.equal(compatibleCatalog({ ...legacy, catalogSchema: 3 }, legacy.version), true);
+  assert.equal(compatibleCatalog({ ...legacy, catalogSchema: 3 }, legacy.version), false);
+  assert.equal(compatibleCatalog({ ...legacy, catalogSchema: 4 }, legacy.version), true);
 });

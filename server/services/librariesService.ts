@@ -103,6 +103,8 @@ export function createLibrariesService(config: RadarConfig, redactor: Redactor, 
     if (cached?.config.activeLibraryId === id) return cached;
     const scoped: LibraryConfig = {
       ...config, activeLibraryId: id,
+      // The shared archive still needs the primary Inbox boundary after switching libraries.
+      libraries: [primary, ...(config.libraries ?? [])],
       paths: { ...config.paths, globalAgentsDir: item.path, playbooksFile: join(item.path, 'playbooks.json') },
     };
     const { getScan } = createScanService(scoped, redactor);

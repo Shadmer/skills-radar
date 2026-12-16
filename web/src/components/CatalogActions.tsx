@@ -12,7 +12,7 @@ export interface CatalogHandlers {
 }
 
 export function canPreviewSkill(item: SkillItem) {
-  return item.origin !== 'harness-builtin' || !item.harnessIds.includes('claudeCode');
+  return !item.bundledFor && (item.origin !== 'harness-builtin' || !item.harnessIds.includes('claudeCode'));
 }
 
 interface CatalogActionsProps extends CatalogHandlers {

@@ -7,6 +7,7 @@ import '../styles/tags.css';
 export interface PrismItem {
   id: string;
   title: string;
+  group?: string;
   subtitle?: string;
   tags?: string[];
   badge?: { text: string; tone?: 'warn' | 'danger' | 'info' | 'ok' };
@@ -123,6 +124,9 @@ export function PrismBrowser<T extends PrismItem>({
           const tags = item.tags?.filter(Boolean) ?? [];
           return (
             <Fragment key={item.id}>
+              {item.group && item.group !== items[i - 1]?.group && (
+                <div className="prism-group-title" aria-hidden="true">{item.group}</div>
+              )}
               <div
                 className="prism-row"
                 role="option"

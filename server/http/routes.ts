@@ -2,7 +2,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import type { HealthResponse, RadarConfig } from '../../shared/contracts/index.js';
 import { catalogSchema } from '../../shared/catalogSchema.js';
-import { bundledHelper } from '../services/bundledHelper.js';
+import { bundledHelpers } from '../services/bundledHelper.js';
+import { inspectInbox } from '../services/inbox.js';
 import { LOOPBACK, sanitizeConfig } from '../config/loadConfig.js';
 import { createRedactor } from '../security/redact.js';
 import { viewFile } from '../services/fileService.js';
@@ -67,10 +68,15 @@ export function createApi(config: RadarConfig, version: string, options: ApiOpti
         const path = await pickFolder();
         return { library: path ? await libraries.addFolder(path) : null };
       }
-      case '/api/libraries':
+      case '/api/libraries': {
         method('GET');
         query();
-        return { ...await libraries.list(), helperPath: await bundledHelper(appDir) };
+        const list = await libraries.list();
+        if (!appDir) return list; // The isolated demo never inspects the user's inbox.
+        const inbox = await inspectInbox(config);
+        const helpers = await bundledHelpers(appDir, config.paths.globalAgentsDir, inbox.status);
+        return { ...list, bundledHelpers: helpers, inbox };
+      }
       case '/api/health':
         method('GET');
         query();

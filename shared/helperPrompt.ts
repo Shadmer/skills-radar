@@ -1,32 +1,81 @@
-const suffix = '/resources/skills/radar-library/SKILL.md';
+import type { InboxInfo, LibrariesResponse, SkillItem } from './contracts/index.js';
 
-function localPath(value?: string) {
+export const helperNames = ['kit-curator', 'library-care'] as const;
+
+export function localPath(value?: string) {
   if (!value || /[\p{Cc}\p{Cf}`]/u.test(value)) return;
+  if (value.includes('\\') && !/^[a-z]:[\\/]/i.test(value)) return;
   const path = value.replaceAll('\\', '/').replace(/\/+$/, '');
-  if (!/^(?:[a-z]:)?\/(?!\/)/i.test(path) || path.split('/').includes('..')) return;
+  if (!/^(?:[a-z]:)?\/(?!\/)/i.test(path) || path.split('/').some(part => part === '..' || part === '.')) return;
   return path;
 }
 
-export function helperPrompt(helperPath?: string, libraryPath?: string, hasHelpers = false) {
-  const file = localPath(helperPath);
-  const library = localPath(libraryPath);
-  if (!file?.endsWith(suffix) || !library) return;
-  const demo = library === file.slice(0, -suffix.length) + '/example/library';
-  const start = 'Прочитай `' + file + '`. ';
-  const target = '`' + library + '/skills/`';
-  if (demo) return {
-    mode: 'demo' as const,
-    text: start + 'Это учебная библиотека ' + target + '. Объясни на её примере, как устроены теги и сценарии. Ничего не меняй.',
-  };
-  if (hasHelpers) return {
-    mode: 'compare' as const,
-    text: start + 'Сравни его с помощниками, отмеченными `radar-type: radar` в ' + target + '. '
-      + 'Подскажи, кого попросить перевести карточки или разобрать скачанный набор. Покажи короткий пример запроса. Ничего не меняй.',
-  };
-  return {
-    mode: 'install' as const,
-    text: start + 'Подключи только помощника $radar-library в ' + target + ' по разделу «Первый запуск». '
-      + 'Проверь, есть ли он или похожий помощник. При конфликте или совпадении функций покажи различия и остановись. '
-      + 'Сохрани существующие файлы и настройки. Проверь результат и покажи пример команды.',
-  };
+function sourcePath(item: SkillItem) {
+  const file = localPath(item.filePath);
+  if (!item.bundledFor || !item.isRadar || !helperNames.some(name => name === item.name)) return;
+  if (file?.endsWith('/resources/skills/' + item.name + '/SKILL.md')) return '`' + file + '`';
+}
+
+export function bundledCommand(item: SkillItem) {
+  const source = sourcePath(item);
+  const root = localPath(item.bundledFor?.root);
+  if (!source || !root) return '';
+  const start = 'Прочитай ' + source + '. ';
+  if (item.name === 'library-care') {
+    if (item.bundledFor?.inboxStatus === 'unavailable') return '';
+    return start + 'Разбери входящие в `' + root + '/inbox/`. Если папки нет, подскажи, как начать. '
+      + 'Сначала покажи предложения без изменений.';
+  }
+  return start + 'Помоги оформить материал для библиотеки `' + root + '/skills/`. '
+    + 'Если я ещё не указал материал, спроси, что адаптировать. Сначала покажи предложение без изменений.';
+}
+
+// A matching personal Radar helper wins at any depth. An unrelated namesake stays separate.
+export function missingHelpers(skills: SkillItem[], bundled: SkillItem[]) {
+  const personal = skills.filter(item => item.origin === 'global' && !item.bundledFor && item.isRadar);
+  return bundled.filter(helper => !personal.some(item => item.name.toLowerCase() === helper.name));
+}
+
+export interface HelperSetup {
+  inbox: InboxInfo;
+  missing: number;
+  conflict: boolean;
+  prompt?: string;
+}
+
+export function helperSetup(library: LibrariesResponse, skills: SkillItem[]): HelperSetup | undefined {
+  const { bundledHelpers = [], inbox } = library;
+  if (!inbox) return;
+  const root = localPath(library.libraries.find(entry => entry.id === 'default')?.path);
+  const installed = skills.filter(item => item.origin === 'global' && !item.bundledFor);
+  const missing = helperNames.filter(name => !installed.some(item =>
+    item.name.toLowerCase() === name && item.isRadar && !item.duplicatePath));
+  const conflict = installed.some(item => (missing.some(name => name === item.name.toLowerCase())
+    || (missing.length && item.name.toLowerCase() === 'radar-library')));
+  const setup: HelperSetup = { inbox, missing: missing.length, conflict };
+  if (!root || localPath(inbox.path) !== root + '/inbox' || inbox.status === 'unavailable') return setup;
+  const prepare = 'Создай папку `' + root + '/inbox/` только если её ещё нет. Не переходи по ссылкам. '
+    + 'Если путь занят файлом или ссылкой, ничего не меняй. Проверь результат.';
+  if (!missing.length) {
+    if (inbox.status === 'missing') setup.prompt = prepare;
+    return setup;
+  }
+  const sources: string[] = [];
+  for (const name of missing) {
+    const helper = bundledHelpers.find(item => item.name === name);
+    const file = helper && sourcePath(helper);
+    if (!file || localPath(helper?.bundledFor?.root) !== root) return setup;
+    sources.push(file);
+  }
+  const target = '`' + root + '/skills/';
+  const start = 'Прочитай ' + sources.join(' и ') + '. ';
+  setup.prompt = conflict
+    ? start + 'Сравни с уже имеющимися помощниками в ' + target + '`, включая вложенные разделы. '
+      + 'Покажи различия и предложи, как избежать дублей. Ничего не меняй.'
+    : start + 'Подключи ' + missing.map(name => '$' + name).join(' и ') + ' в ' + target + 'radar/`. '
+      + 'Сначала проверь все разделы в ' + target + '` на совпадения имён и функций. '
+      + 'При конфликте остановись и покажи различия. Не дублируй и не заменяй имеющиеся файлы. '
+      + 'Скопируй только файлы, перечисленные в разделе «Первый запуск» каждого помощника. Сохрани структуру папок. '
+      + 'Не меняй настройки агентов и глобальные правила. ' + prepare;
+  return setup;
 }

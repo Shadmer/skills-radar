@@ -1,4 +1,4 @@
-import { Archive, ArrowLeft, ArrowUpRight, Workflow, ChevronRight, FolderOpen, Layers, Package, Plug, ScrollText, Star, Webhook } from 'lucide-react';
+import { Archive, ArrowLeft, ArrowUpRight, Workflow, ChevronRight, FolderOpen, Inbox, Layers, Package, Plug, ScrollText, Star, WandSparkles, Webhook } from 'lucide-react';
 import { useMemo } from 'react';
 import type { NoteKey, ScanSnapshot } from '../../../shared/contracts/index.js';
 import { type Collection } from '../../../shared/collections/catalog.js';
@@ -9,6 +9,7 @@ import { DemoEntry, DemoExercise } from '../components/Demo.js';
 import { PrismBrowser } from '../components/PrismBrowser.js';
 import { Badge } from '../components/StatusBadge.js';
 import { kitShortcut, libraryCards } from '../../../shared/library.js';
+import { localPath } from '../../../shared/helperPrompt.js';
 import { CopyButton } from '../components/CopyButton.js';
 import { FavoriteButton, useFavorites } from '../state/Favorites.js';
 import '../styles/reader.css';
@@ -112,7 +113,8 @@ export function OverviewPage(props: HomeProps) {
     ...[...skills].sort((a, b) => Number(!!b.item.displayName) - Number(!!a.item.displayName)).slice(0, 3),
   ];
   const visible = saved.length ? saved : suggestions.length ? suggestions : helpers;
-  const root = radar.library?.path ?? '~/.agents';
+  const firstRun = !isDemo && !suggestions.length && !saved.length;
+  const root = localPath(radar.library?.path) ?? radar.library?.path ?? '~/.agents';
   function open(card: typeof cards[number]) {
     if (card.kind === 'kit') props.openCollection(card.item);
     else props.openSkill(card.item.id);
@@ -122,12 +124,11 @@ export function OverviewPage(props: HomeProps) {
     <>
       <header className="home-mast">
         {isDemo ? <DemoExercise /> : <>
-          <h1>{!catalog.length && !saved.length ? 'Твоя библиотека' : 'Избранное'}</h1>
+          <h1>{firstRun ? 'Твоя библиотека скиллов' : 'Избранное'}</h1>
           {saved.length > 0 ? <p>Скопируй команду и добавь к ней свою задачу.</p>
-            : catalog.length ? <p>Отметь звёздочкой нужные скиллы и сценарии. Они появятся здесь.</p>
+            : !firstRun ? <p>Отметь звёздочкой нужные скиллы и сценарии. Они появятся здесь.</p>
             : <>
-              <p>Помести папку с <code>SKILL.md</code> в <code>{root.replaceAll('\\', '/')}/skills/</code> и нажми «Обновить».</p>
-              <p>Radar только читает библиотеку. Он не создаёт папки и не меняет файлы.</p>
+              <p>Пока здесь пусто. Попробуй демо или добавь папку с <code>SKILL.md</code> в <code>{root}/skills/</code> и нажми «Обновить». Radar сам ничего туда не записывает.</p>
             </>}
         </>}
         <div className="home-links">
@@ -137,22 +138,22 @@ export function OverviewPage(props: HomeProps) {
           {scenarios.length > 0 && <button type="button" className="btn" onClick={() => props.openSkill('', 'scenario')}>
             <Workflow size={17} aria-hidden="true" /> Сценарии · {scenarios.length}
           </button>}
-          {helpers.length > 0 && !suggestions.length && <button type="button" className="btn" onClick={() => props.openSkill('', 'radar')}>
-            Radar · {helpers.length}
-          </button>}
-          {!isDemo && <DemoEntry primary={!catalog.length} />}
-          {!isDemo && !catalog.length && <button type="button" className="btn" onClick={() => go('sources')}>Проверить источники</button>}
+          {!isDemo && <DemoEntry primary={firstRun} />}
+          {firstRun && <button type="button" className="btn" onClick={() => go('sources')}>Проверить источники</button>}
         </div>
-        {!isDemo && !catalog.length && <LibraryHelper libraryPath={radar.library?.path} helperPath={radar.helperPath} />}
         {isDemo && !catalog.length && <p role="alert">Пример не найден. Проверь, что архив распакован целиком.</p>}
       </header>
       {visible.length > 0 && (
-        <section className="home-library" aria-label={saved.length ? 'Избранное' : 'Из библиотеки'}>
+        <section className={firstRun ? 'home-library home-starter' : 'home-library'} aria-label={saved.length ? 'Избранное' : 'Из библиотеки'}>
           {isDemo ? <h2 className="home-label">{saved.length ? 'Избранное в деморежиме' : 'Попробуй на примере'}</h2>
+            : firstRun ? <><h2 className="home-label">Помощники Radar</h2>
+              <p>Скопируй запрос и вставь в чат с агентом, у которого есть доступ к файлам на этом компьютере.</p></>
             : !saved.length && <h2 className="home-label">Из библиотеки</h2>}
           <div className="home-grid">
             {visible.map(card => {
-              const Icon = card.kind === 'kit' ? Archive : card.item.isScenario ? Workflow : Layers;
+              const bundled = card.kind === 'skill' && !!card.item.bundledFor;
+              const Icon = card.kind === 'kit' ? Archive : card.item.isScenario ? Workflow
+                : bundled ? card.item.name === 'library-care' ? Inbox : WandSparkles : Layers;
               const badge = card.kind === 'skill' ? scenarioBadge(card.item) : undefined;
               const kind = card.kind === 'kit' ? 'Старый формат' : card.item.isScenario ? 'Сценарий'
                 : card.item.isRadar ? 'Radar' : card.item.origin === 'harness-builtin' ? 'Системный скилл' : 'Скилл';
@@ -172,10 +173,11 @@ export function OverviewPage(props: HomeProps) {
                   </button>
                   <p>{card.summary}</p>
                   <div className="home-foot">
-                    <code>{card.kind === 'kit' ? card.shortcut || card.name : isDemo ? card.name : card.command}</code>
+                    {bundled ? <span>{card.command ? 'Без установки' : 'Проверь источники'}</span>
+                      : <code>{card.kind === 'kit' ? card.shortcut || card.name : isDemo ? card.name : card.command}</code>}
                     {card.command && <CopyButton text={card.command} title={card.command}
-                      label={isDemo ? 'Копировать задание' : card.kind === 'kit' && card.shortcut ? 'Копировать с путём' : 'Копировать'}
-                      copiedNotice={card.kind === 'kit' ? 'Скопирована команда с путём к файлу' : 'Команда скопирована'} />}
+                      label={bundled ? 'Копировать запрос' : isDemo ? 'Копировать задание' : card.kind === 'kit' && card.shortcut ? 'Копировать с путём' : 'Копировать'}
+                      copiedNotice={bundled ? 'Вставь запрос в чат с локальным агентом' : card.kind === 'kit' ? 'Скопирована команда с путём к файлу' : 'Команда скопирована'} />}
                   </div>
                 </article>
               );
@@ -183,6 +185,7 @@ export function OverviewPage(props: HomeProps) {
           </div>
         </section>
       )}
+      {!isDemo && !suggestions.length && <LibraryHelper setup={radar.setup} />}
       {missing.length > 0 && <details className="reader-details">
         <summary><Star size={15} aria-hidden="true" /> Временно недоступны · {missing.length}</summary>
         <p>Проверь источники и выбранных агентов. Отметки сохранятся, если файлы вернутся.</p>

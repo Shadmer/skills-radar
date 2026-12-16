@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { version } from '../../../package.json';
 import { compatibleCatalog } from '../../../shared/catalogSchema.js';
 import type {
-  HarnessId, LibraryRoot, PlaybooksResponse, ProjectsResponse, ScanSnapshot,
+  HarnessId, LibrariesResponse, PlaybooksResponse, ProjectsResponse, ScanSnapshot,
 } from '../../../shared/contracts/index.js';
 import { harnessIds, selectedEnvironment } from '../../../shared/scope.js';
 import {
@@ -11,6 +11,7 @@ import {
 } from '../api/client.js';
 import { useProjectRoots } from './useProjectRoots.js';
 import { isDemo } from './demo.js';
+import { helperSetup, missingHelpers } from '../../../shared/helperPrompt.js';
 
 const DEFAULT_LIBRARY_ID = 'default';
 const harnessKey = 'skills-radar-harnesses';
@@ -39,8 +40,7 @@ export function useRadarData(notify: Notify) {
   const [snapshot, setScan] = useState<ScanSnapshot | null>(null);
   const [projects, setProjects] = useState<ProjectsResponse | null>(null);
   const [playbooks, setPlaybooks] = useState<PlaybooksResponse | null>(null);
-  const [libraries, setLibraries] = useState<LibraryRoot[]>([]);
-  const [helperPath, setHelperPath] = useState<string>();
+  const [catalog, setCatalog] = useState<LibrariesResponse>({ libraries: [] });
   const libraryId = DEFAULT_LIBRARY_ID;
   const [legacyServer, setLegacyServer] = useState(false);
   const [selection, setSelection] = useState(initialSelection);
@@ -73,12 +73,6 @@ export function useRadarData(notify: Notify) {
       if (!valid()) return false;
       const incompatible = available === 'legacy' || !compatibleCatalog(health, version);
       setLegacyServer(incompatible);
-      setHelperPath(!incompatible && available ? available.helperPath : undefined);
-      if (available === 'legacy') {
-        setLibraries([]);
-      } else if (available) {
-        setLibraries(available.libraries);
-      }
       const parts = await Promise.allSettled([
         fetchScan(DEFAULT_LIBRARY_ID),
         fetchProjects(),
@@ -92,6 +86,8 @@ export function useRadarData(notify: Notify) {
         return false;
       }
       if (environment.status === 'fulfilled') {
+        setCatalog(!available || available === 'legacy' ? { libraries: [] }
+          : incompatible || isDemo ? { libraries: available.libraries } : available);
         setScan(environment.value);
       } else failures.push('Каталог');
       if (folders.status === 'fulfilled') setProjects(folders.value);
@@ -151,12 +147,20 @@ export function useRadarData(notify: Notify) {
     if (!isDemo) persist(harnessKey, ids ? ids.join(',') || 'none' : 'auto');
   }
 
-  const scan = useMemo(() => snapshot && selectedEnvironment(snapshot, selection), [snapshot, selection]);
+  const { libraries } = catalog;
+  const setup = useMemo(() => snapshot ? helperSetup(catalog, snapshot.skills) : undefined, [catalog, snapshot]);
+  const scan = useMemo(() => {
+    if (!snapshot) return null;
+    const scoped = selectedEnvironment(snapshot, selection);
+    const helpers = missingHelpers(snapshot.skills, catalog.bundledHelpers ?? []);
+    // Keep the scanner's personal counts, CLI, project summaries and installed status unchanged.
+    return helpers.length ? { ...scoped, skills: [...scoped.skills, ...helpers] } : scoped;
+  }, [snapshot, selection, catalog]);
 
   return {
     snapshot, scan, projects, playbooks, loading, errors, libraries, libraryId,
     library: libraries.find(item => item.id === libraryId) ?? libraries[0],
-    choosing, picking, helperPath,
+    choosing, picking, setup,
     ...rootsApi,
     selection, selectHarnesses,
     rescan: () => load('rescan'), legacyServer,

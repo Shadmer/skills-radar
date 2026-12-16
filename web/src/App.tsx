@@ -18,6 +18,7 @@ import { SourcesPage, scanWarnings } from './pages/SourcesPage.js';
 import { destinations, useNavigation, type Section } from './state/useNavigation.js';
 import { useTheme } from './state/usePreference.js';
 import { useRadarData } from './state/useRadarData.js';
+import { useReleaseCheck } from './state/useReleaseCheck.js';
 import { FavoritesProvider } from './state/Favorites.js';
 import { formatTime } from './utils/format.js';
 import { isDemo } from './state/demo.js';
@@ -35,6 +36,7 @@ export function App() {
   const [drawer, setDrawer] = useState<DrawerRequest | null>(null);
   const [summary, setSummary] = useState(false);
   const [about, setAbout] = useState(false);
+  const release = useReleaseCheck();
   const [toast, setToast] = useState<{ message: string; kind: string } | null>(null);
   const [theme, toggleTheme] = useTheme();
   const search = useRef<HTMLInputElement>(null);
@@ -126,7 +128,7 @@ export function App() {
       case 'skills':
       case 'plugins':
         return <CatalogPage key={historyIndex + ':' + libraryId} scan={scan} tab={section} query={query}
-          libraryId={libraryId} freshSearch={freshSearch} historyVisit={catalogVisit} rememberCatalog={rememberCatalog}
+          libraryId={libraryId} setup={radar.setup} freshSearch={freshSearch} historyVisit={catalogVisit} rememberCatalog={rememberCatalog}
           targetId={target?.section === section ? target.id : undefined}
           initialScope={target?.section === 'skills' ? target.scope : undefined}
           openSkill={openSkill} rememberSkill={rememberSkill}
@@ -181,6 +183,7 @@ export function App() {
               <button type="button" className="sidebar-about-btn" onClick={() => setAbout(true)}>
                 <Info size={13} aria-hidden="true" />
                 <span>О программе · v{version}</span>
+                {release.update && <span className="update-dot" role="img" aria-label="Доступно обновление" />}
               </button>
             </div>
           </aside>
@@ -208,6 +211,7 @@ export function App() {
               onToggleTheme={toggleTheme}
               onRescan={() => void radar.rescan()}
               onOpenSummary={() => setSummary(true)}
+              onOpenAbout={() => setAbout(true)}
             />
 
             <main className="main-content" key={section}>
@@ -229,7 +233,7 @@ export function App() {
 
           <FileDrawer request={drawer} onClose={() => setDrawer(null)} />
           {summary && <SummaryDialog libraryId={libraryId} close={() => setSummary(false)} />}
-          {about && <AboutDialog onClose={() => setAbout(false)} />}
+          {about && <AboutDialog release={release} onClose={() => setAbout(false)} />}
           {toast && (
             <div className="toast-stack" role="status">
               <div className={'toast' + (toast.kind === 'error' ? ' toast-error' : '')}>

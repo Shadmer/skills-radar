@@ -26,14 +26,20 @@ interface AppTopbarProps {
   onToggleTheme: () => void;
   onRescan: () => void;
   onOpenSummary: () => void;
+  onOpenAbout: () => void;
 }
 
 export function AppTopbar({
   section, query, setQuery, go, canBack, canForward, onBack, onForward,
   searchRef, searchAll, loading, choosing, picking, hasScan, hasLegacy, warningCount,
-  theme, onToggleTheme, onRescan, onOpenSummary,
+  theme, onToggleTheme, onRescan, onOpenSummary, onOpenAbout,
 }: AppTopbarProps) {
   const meta = destinations[section];
+  const sections = Object.entries(destinations).filter(([id]) => availableSection(id)
+    && (id !== 'playbooks' || hasLegacy || section === id)).map(([id, entry]) => ({
+    value: id,
+    label: (id === 'mcp' ? 'MCP' : entry.title) + (id === 'sources' && warningCount ? ' · ' + warningCount : ''),
+  }));
 
   return (
     <header className="topbar" inert={picking}>
@@ -65,12 +71,8 @@ export function AppTopbar({
           <SelectMenu
             ariaLabel="Раздел библиотеки"
             value={section}
-            options={Object.entries(destinations).filter(([id]) => availableSection(id)
-              && (id !== 'playbooks' || hasLegacy || section === id)).map(([id, entry]) => ({
-              value: id,
-              label: (id === 'mcp' ? 'MCP' : entry.title) + (id === 'sources' && warningCount ? ' · ' + warningCount : ''),
-            }))}
-            onChange={(value) => go(value as Section, value === 'home' ? '' : undefined)}
+            options={[...sections, { value: 'about', label: 'О программе' }]}
+            onChange={(value) => value === 'about' ? onOpenAbout() : go(value as Section, value === 'home' ? '' : undefined)}
           />
         </div>
         {section === 'home'

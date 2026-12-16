@@ -10,7 +10,7 @@ import { projectPathExcluded } from '../security/pathGuard.js';
 import { isKitDocument, isKitPrompt, isKitReference, isKitSlug } from '../security/personalKit.js';
 import { maskTokenText } from '../security/redact.js';
 import { parseManagedKitMd, readManagedKitExtras } from '../services/kitFormat.js';
-import { fileInfo, listEntries, pathKey, portablePath, readOptional, warn } from '../utils/fsSafe.js';
+import { fileInfo, isWithin, listEntries, pathKey, portablePath, readOptional, warn } from '../utils/fsSafe.js';
 import { markdownIntro, parseFrontmatter, skillMetadata } from '../utils/frontmatter.js';
 import { parseKitSkills } from '../utils/kitSkills.js';
 
@@ -18,14 +18,21 @@ const isPrompt = (name: string) => /^PROMPT-.*\.(?:md|txt)$|PROMPT.*\.md$/i.test
 const isDoc = isKitDocument;
 const isAsset = (name: string) => /\.(?:png|jpe?g|gif|webp|svg|pdf)$/i.test(name);
 
-async function scanDirectory(
-  root: string, catalog: SkillItem[], personal?: LibraryConfig, optional = false,
-  mcpServers: readonly McpMatrixEntry[] = [], plugins: PluginItem[] = [],
-) {
+interface ScanOptions {
+  personal?: LibraryConfig;
+  optional?: boolean;
+  mcpServers?: readonly McpMatrixEntry[];
+  plugins?: PluginItem[];
+  inboxes: string[];
+}
+
+async function scanDirectory(root: string, catalog: SkillItem[], options: ScanOptions) {
+  const { personal, optional, mcpServers = [], plugins = [], inboxes } = options;
+  const inInbox = (dir: string) => inboxes.some(inbox => isWithin(inbox, dir));
   const source = 'kits';
   const warnings: ScanWarning[] = [];
   const kits: ExternalKit[] = [];
-  if (!root.trim()) return { kits, warnings };
+  if (!root.trim() || inInbox(root)) return { kits, warnings };
   let info;
   try {
     info = await fileInfo(root);
@@ -51,6 +58,7 @@ async function scanDirectory(
   }
 
   async function bundledSkills(dir: string, depth: number): Promise<KitSkillRef[]> {
+    if (inInbox(dir)) return [];
     const entries = await listEntries(dir, warnings, source);
     const skillEntry = entries.find(entry => entry.isFile()
       && (process.platform === 'win32' ? entry.name.toLowerCase() === 'skill.md' : entry.name === 'SKILL.md'));
@@ -79,6 +87,7 @@ async function scanDirectory(
   }
 
   async function visit(dir: string, group: string | null) {
+    if (inInbox(dir)) return;
     const entries = await listEntries(dir, warnings, source);
     if (personal && !entries.some(entry => entry.isFile() && entry.name.toLowerCase() === 'kit.md')) return;
     const docs: KitFileRef[] = [];
@@ -218,15 +227,20 @@ function isDefaultKitsDir(root: string, globalAgentsDir?: string): boolean {
 }
 
 export function scanKits(root: string, catalog: SkillItem[], optional = isDefaultKitsDir(root)) {
-  return scanDirectory(root, catalog, undefined, optional);
+  return scanDirectory(root, catalog, { optional, inboxes: [join(homedir(), '.agents', 'inbox')] });
 }
 
 export async function scanKitSources(
   config: LibraryConfig, catalog: SkillItem[], mcpServers: readonly McpMatrixEntry[] = [], plugins: PluginItem[] = [],
 ) {
+  const inboxes = [join(config.paths.globalAgentsDir, 'inbox')];
+  const primary = config.libraries?.find(library => library.id === 'default');
+  if (primary) inboxes.push(join(primary.path, 'inbox'));
   async function source(root: string, origin: 'personal' | 'archive', optional = false) {
     try {
-      const result = await scanDirectory(root, catalog, origin === 'personal' ? config : undefined, optional, mcpServers, plugins);
+      const result = await scanDirectory(root, catalog, {
+        personal: origin === 'personal' ? config : undefined, optional, mcpServers, plugins, inboxes,
+      });
       return { kits: result.kits.map(kit => ({ ...kit, origin })), warnings: result.warnings };
     } catch {
       return { kits: [], warnings: [{ source: 'kits', message: 'Kits could not be scanned.', path: root }] };

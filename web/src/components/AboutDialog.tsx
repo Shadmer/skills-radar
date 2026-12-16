@@ -1,14 +1,17 @@
 import { Radar, X } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { version } from '../../../package.json';
+import { releasesUrl } from '../../../shared/releases.js';
+import type { useReleaseCheck } from '../state/useReleaseCheck.js';
 import { useDialogBackdrop } from './dialogBackdrop.js';
 import '../styles/about.css';
 
 interface AboutDialogProps {
   onClose: () => void;
+  release: ReturnType<typeof useReleaseCheck>;
 }
 
-export function AboutDialog({ onClose }: AboutDialogProps) {
+export function AboutDialog({ onClose, release: { status, update, check } }: AboutDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const backdrop = useDialogBackdrop(onClose);
 
@@ -53,6 +56,22 @@ export function AboutDialog({ onClose }: AboutDialogProps) {
         </button>
       </header>
       <div className="about-body">
+        <div className="about-updates">
+          <div className="about-actions">
+            <button type="button" className="btn btn-sm" onClick={check} disabled={status === 'checking'}>
+              {status === 'checking' ? 'Проверяю…' : 'Проверить обновления'}
+            </button>
+            <a href={update ? releasesUrl + '/tag/' + update : releasesUrl} target="_blank" rel="noopener noreferrer">
+              {update ? 'Скачать ' + update : 'Релизы на GitHub'}
+            </a>
+          </div>
+          <span role="status">
+            {status === 'idle' && 'Только по нажатию. Запрос к GitHub не содержит данных библиотеки.'}
+            {status === 'checking' && 'Запрашиваю последний стабильный релиз на GitHub…'}
+            {status === 'done' && (update ? 'Доступна новая версия ' + update + '.' : 'Более свежих стабильных версий нет.')}
+            {status === 'failed' && 'Не удалось проверить обновления. Попробуй позже или открой релизы на GitHub.'}
+          </span>
+        </div>
         <div className="about-meta">
           <span><strong>Автор:</strong> Shadmer · © 2026</span>
           <span><strong>Лицензия:</strong> MIT License</span>

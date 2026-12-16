@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import type { ApiErrorResponse } from '../../shared/contracts/index.js';
+import { latestReleaseApi } from '../../shared/releases.js';
 import { LOOPBACK } from '../config/loadConfig.js';
 import { ApiError } from './errors.js';
 
@@ -9,7 +10,7 @@ export function securityHeaders(response: ServerResponse) {
   response.setHeader('X-Frame-Options', 'DENY');
   response.setHeader('Referrer-Policy', 'no-referrer');
   response.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
-  response.setHeader('Content-Security-Policy', "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'");
+  response.setHeader('Content-Security-Policy', `default-src 'self'; connect-src 'self' ${latestReleaseApi}; frame-ancestors 'none'; base-uri 'none'; object-src 'none'`);
   response.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
 }
 

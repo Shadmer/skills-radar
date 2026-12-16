@@ -106,9 +106,8 @@ function assertSafeExtension(path: string): void {
 }
 
 function allowedDir(baseConfig: RadarConfig, activeConfig: LibraryConfig, candidate: string, library?: LibraryPreview) {
-  return library && isWithin(library.root, candidate)
-    ? canScanLibraryFile(activeConfig, candidate)
-    : isAllowedDirectory(baseConfig, candidate, library);
+  return isAllowedDirectory(baseConfig, candidate, library)
+    && (!library || !isWithin(library.root, candidate) || canScanLibraryFile(activeConfig, candidate));
 }
 
 export function createSystemOpenService(executor: OpenExecutor = defaultExecutor, platform = process.platform) {
@@ -137,7 +136,7 @@ export function createSystemOpenService(executor: OpenExecutor = defaultExecutor
     }
 
     const kits = join(baseConfig.paths.globalAgentsDir, 'kits');
-    const protectedRoots = library ? [kits, library.root] : [kits];
+    const protectedRoots = [kits, join(baseConfig.paths.globalAgentsDir, 'inbox'), ...(library ? [library.root] : [])];
     const linked = pathKey(target) !== pathKey(canonical)
       && protectedRoots.some(root => isWithin(root, target) || isWithin(root, canonical));
     if (linked || !isSafeAbsolute(canonical)) throw new ApiError('PATH_NOT_ALLOWED', 'Resolved path is outside the allowed locations.');

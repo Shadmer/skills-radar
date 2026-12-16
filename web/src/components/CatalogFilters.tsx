@@ -123,6 +123,7 @@ interface CatalogFiltersProps {
   tab: 'skills' | 'plugins';
   categories: SelectMenuOption[];
   modes: SelectMenuOption[];
+  withoutScenarioCount?: number;
   programs: HarnessId[];
   groups: PluginGroup[];
   showEnabledOnly: boolean;
@@ -133,7 +134,7 @@ interface CatalogFiltersProps {
 }
 
 export function CatalogFilters({
-  tab, categories, modes, programs, groups, showEnabledOnly, options, filters, hasQuery, onChange,
+  tab, categories, modes, withoutScenarioCount, programs, groups, showEnabledOnly, options, filters, hasQuery, onChange,
 }: CatalogFiltersProps) {
   const isSkills = tab === 'skills';
   const byName = hasQuery ? 'asc' : 'auto';
@@ -156,6 +157,16 @@ export function CatalogFilters({
           options={modes}
           onChange={value => onChange({ scenarioMode: value === 'setup' || value === 'task' ? value : '' })}
         />
+      )}
+      {withoutScenarioCount !== undefined && (
+        <button
+          type="button"
+          className={'btn btn-sm filter-toggle-btn' + (filters.withoutScenarios ? ' is-active' : '')}
+          aria-pressed={filters.withoutScenarios}
+          onClick={() => onChange({ withoutScenarios: !filters.withoutScenarios })}
+        >
+          Без сценариев ({withoutScenarioCount})
+        </button>
       )}
       {showEnabledOnly && (
         <button

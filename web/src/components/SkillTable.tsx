@@ -1,18 +1,20 @@
 import { favoriteKey } from '../../../shared/library.js';
 import { FavoriteButton } from '../state/Favorites.js';
-import type { Ref } from 'react';
+import { Fragment, type Ref } from 'react';
+import { skillGroup } from '../utils/catalogFilter.js';
 import type { NoteEntry, SkillItem } from '../../../shared/contracts/index.js';
 import { CatalogActions } from './CatalogActions.js';
 import { SkillInfo, SkillInvoke, SkillSource, type SkillHandlers } from './CatalogCells.js';
 
 interface SkillTableProps extends SkillHandlers {
   skills: SkillItem[];
+  grouped?: boolean;
   openSkill: (id: string) => void;
   notes: Record<string, NoteEntry>;
   scrollRef?: Ref<HTMLDivElement>;
 }
 
-export function SkillTable({ skills, notes, scrollRef, openSkill, onCopiedCommand, ...handlers }: SkillTableProps) {
+export function SkillTable({ skills, grouped, notes, scrollRef, openSkill, onCopiedCommand, ...handlers }: SkillTableProps) {
   return (
     <div ref={scrollRef} className="panel table-wrap library-table">
       <table className="data-table" aria-label="Скиллы и сценарии">
@@ -25,15 +27,20 @@ export function SkillTable({ skills, notes, scrollRef, openSkill, onCopiedComman
           </tr>
         </thead>
         <tbody>
-          {skills.map((skill) => (
-            <tr key={skill.filePath}>
-              <td><FavoriteButton id={favoriteKey(skill)} title={skill.name} /><SkillInfo skill={skill} openSkill={openSkill} /></td>
-              <td><SkillSource skill={skill} /></td>
-              <td><SkillInvoke skill={skill} onCopiedCommand={onCopiedCommand} /></td>
-              <td>
-                <CatalogActions item={skill} note={notes[skill.noteKey]} {...handlers} />
-              </td>
-            </tr>
+          {skills.map((skill, i) => (
+            <Fragment key={skill.filePath}>
+              {grouped && (!i || skillGroup(skill) !== skillGroup(skills[i - 1])) && (
+                <tr className="library-group"><td colSpan={4}>{skillGroup(skill)}</td></tr>
+              )}
+              <tr>
+                <td><FavoriteButton id={favoriteKey(skill)} title={skill.name} /><SkillInfo skill={skill} openSkill={openSkill} /></td>
+                <td><SkillSource skill={skill} /></td>
+                <td><SkillInvoke skill={skill} onCopiedCommand={onCopiedCommand} /></td>
+                <td>
+                  <CatalogActions item={skill} note={notes[skill.noteKey]} {...handlers} />
+                </td>
+              </tr>
+            </Fragment>
           ))}
         </tbody>
       </table>

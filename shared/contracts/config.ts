@@ -1,12 +1,22 @@
+import type { SkillItem } from './scan.js';
+
 export interface LibraryRoot {
   id: string;
   label: string;
   path: string;
 }
 
+export interface InboxInfo {
+  path: string;
+  status: 'ready' | 'missing' | 'unavailable';
+  count: number;
+  truncated?: boolean;
+}
+
 export interface LibrariesResponse {
   libraries: LibraryRoot[];
-  helperPath?: string;
+  bundledHelpers?: SkillItem[];
+  inbox?: InboxInfo;
 }
 
 export interface ProjectRoot {

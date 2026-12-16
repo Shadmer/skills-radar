@@ -118,6 +118,8 @@ export function isAllowedPath(
 ): boolean {
   const { paths, harnesses, projects } = config;
   const agents = paths.globalAgentsDir;
+  // An overlapping source or project must never grant preview access to unreviewed downloads.
+  if (isWithin(join(agents, 'inbox'), candidate) || (library && isWithin(join(library.root, 'inbox'), candidate))) return false;
   if ([paths.catalogNotesFile, paths.playbooksFile].some(file => pathKey(file) === pathKey(candidate))) return false;
   if (/[\\/]\.agents[\\/](?:catalog-notes|playbooks)\.json$/i.test(candidate)) return false;
   const kits = join(agents, 'kits');
@@ -172,6 +174,9 @@ export function isAllowedPath(
 export function isAllowedDirectory(config: RadarConfig, candidate: string, library?: LibraryPreview): boolean {
   const { paths, harnesses, projects } = config;
   const agents = paths.globalAgentsDir;
+  const inbox = join(agents, 'inbox');
+  if (isWithin(inbox, candidate)) return !library && pathKey(inbox) === pathKey(candidate);
+  if (library && isWithin(join(library.root, 'inbox'), candidate)) return false;
   const kits = join(agents, 'kits');
   if (isWithin(kits, candidate)) {
     if (library || projectPathExcluded(projects, kits, candidate)) return false;

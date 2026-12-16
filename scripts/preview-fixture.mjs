@@ -12,7 +12,7 @@ const webRoot = fileURLToPath(new URL('../dist/web/', import.meta.url));
 const readJson = async name => JSON.parse(await readFile(new URL('../' + name, import.meta.url), 'utf8'));
 
 function fixtureConfig(root, example) {
-  const agents = join(root, 'agents');
+  const agents = join(root, '.agents');
   const workshop = join(root, 'plugins-workshop');
   return {
     version: example.version,
@@ -77,6 +77,8 @@ async function writeLibrary(root, title, skills) {
 async function writeFixtures(config, picked) {
   const { paths, harnesses } = config;
   const { globalAgentsDir: agents } = paths;
+  await write(join(agents, 'inbox', 'sample', 'README.md'), '# Пример');
+  await write(join(agents, 'inbox', 'reference.md'), '# Референс');
   const project = join(config.projects.roots[0].path, 'Atlas');
   const codex = harnesses.codex.homeDir;
   const gemini = harnesses.antigravity.configDir;
@@ -85,6 +87,8 @@ async function writeFixtures(config, picked) {
     ['design', 'ux-scenario-review', 'Проверь UI', 'Проверить навигацию, клавиатуру и читаемость.'],
     ['development', 'api-and-interface-design', 'Спроектируй API', 'Описать контракт между сервером и интерфейсом.'],
     ['design', 'frontend-design', 'Создай интерфейс', 'Собрать адаптивный интерфейс приложения.'],
+    ['design', 'apply-shadmer-ui', 'Собрать экран на Shadmer UI', 'Подключить компоненты к экрану.'],
+    ['design', 'design-reference-analysis', 'Разобрать дизайн по примерам', 'Адаптировать приёмы из примеров.'],
     ['planning', 'planning-with-files', 'Веди план в файлах', 'Веди проект в файлах и продолжай работу с последнего шага.'],
     ['planning', 'workspace-setup', 'Настроить рабочую папку', 'Определить границы репозитория и сохранить план работы.', ['planning-with-files']],
     ['gamedev', 'scene-check', 'Проверить сцену', 'Проверить первый кадр и управление.'],
@@ -103,8 +107,12 @@ async function writeFixtures(config, picked) {
       }],
   ]);
   const refs = join(agents, 'skills', 'design', 'interactive-scroll-site', 'references');
-  await write(join(agents, 'skills', 'library-helper', 'SKILL.md'),
-    '---\nname: library-helper\ndescription: Помощник тестовой библиотеки\nmetadata:\n  radar-type: radar\n---');
+  for (const [name, title] of [['kit-curator', 'Адаптировать скилл для Radar'], ['library-care', 'Разобрать входящие']]) {
+    const helper = join(agents, 'skills', name);
+    await write(join(helper, 'SKILL.md'),
+      `---\nname: ${name}\ndescription: Помощник тестовой библиотеки\nmetadata:\n  radar-type: radar\n---`);
+    await write(join(helper, 'agents', 'openai.yaml'), { interface: { display_name: title } });
+  }
   await write(join(refs, 'scene.md'), '# Выбери сцену\n\nСвоя идея, картина или механизм.');
   await write(join(agents, 'skills', 'self-reference', 'SKILL.md'), '# Ссылки\n\n[На этот же файл](./SKILL.md) · [Пример](example.md)');
   await write(join(agents, 'skills', 'self-reference', 'example.md'), '# Подробный пример');

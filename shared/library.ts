@@ -2,6 +2,7 @@ import { collectionPreview, kitSlug, type Collection } from './collections/catal
 import type { PlaybooksResponse, ScanSnapshot, SkillItem } from './contracts/index.js';
 import { categoryLabel, scenarioModeLabel, skillSummary } from './labels.js';
 import { matches } from './search.js';
+import { bundledCommand, helperNames } from './helperPrompt.js';
 
 export function matchesSkill(query: string, skill: SkillItem, ...extra: (string | null | undefined)[]) {
   const task = query.trim().replace(/^(?:хочу\s+)?(?:сделать|создать)\s+/i, '');
@@ -21,6 +22,7 @@ export function skillTitle(skill: SkillItem) {
 }
 
 export function skillCommand(skill: SkillItem) {
+  if (skill.bundledFor) return bundledCommand(skill);
   if (skill.demoProject) {
     if (/[\p{Cc}\p{Cf}`]/u.test(skill.filePath + skill.demoProject)) return '';
     return 'Прочитай `' + skill.filePath + '`. Проверь учебный проект `' + skill.demoProject
@@ -60,6 +62,11 @@ export function collectionCommand(item: Collection): string {
 }
 
 export function favoriteKey(item: SkillItem | Collection): string {
+  // The helper keeps its star through installation and removal. A plain namesake has its own key.
+  if ('filePath' in item && item.origin === 'global' && item.isRadar && !item.duplicatePath) {
+    const name = item.name.toLowerCase();
+    if (helperNames.some(helper => helper === name)) return 'skill:bundled/' + name;
+  }
   const kind = 'filePath' in item ? 'skill' : 'prompts' in item ? 'kit' : 'playbook';
   return kind === 'skill' && item.id.startsWith('skill:') ? item.id : kind + ':' + item.id;
 }
@@ -89,9 +96,12 @@ function scenarioReplacements(skills: SkillItem[]) {
 export function migrateFavorites(keys: string[], skills: SkillItem[]): string[] {
   const replacements = scenarioReplacements(skills);
   for (const skill of skills) {
-    if (skill.origin !== 'global' || skill.duplicatePath || !skill.replaces) continue;
-    replacements.set('skill:' + skill.replaces, favoriteKey(skill));
-    replacements.set('kit:personal:' + skill.replaces, favoriteKey(skill));
+    if (skill.origin !== 'global' || skill.duplicatePath || skill.bundledFor) continue;
+    const key = favoriteKey(skill);
+    if (skill.isRadar && key !== skill.id) replacements.set(skill.id, key);
+    if (!skill.replaces) continue;
+    replacements.set('skill:' + skill.replaces, key);
+    replacements.set('kit:personal:' + skill.replaces, key);
   }
   return [...new Set(keys.map(key => replacements.get(key) ?? key))];
 }

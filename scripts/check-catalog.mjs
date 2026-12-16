@@ -5,7 +5,8 @@ import { build } from 'esbuild';
 // Exercise the exact TypeScript used by the web UI without a running server or a build directory.
 const { outputFiles } = await build({
   stdin: {
-    contents: `export * from './catalogFilter.ts'; export { findGlobalResults } from './globalSearch.ts';`,
+    contents: `export * from './catalogFilter.ts'; export { findGlobalResults } from './globalSearch.ts';
+      export { matchesName, resolveName, scenariosUsing } from './skillRelations.ts';`,
     resolveDir: fileURLToPath(new URL('../web/src/utils/', import.meta.url)),
   },
   bundle: true, write: false, platform: 'node', format: 'esm',
@@ -13,7 +14,8 @@ const { outputFiles } = await build({
 const {
   availableCatalogTags, buildPluginTabs, buildSkillTabs, catalogAlternative, defaultPluginScope, emptyFilters,
   filterPlugins, filterSkills, findGlobalResults, initialCatalogVisit, matchesSkillScope, pluginFilterOptions, skillCategories,
-  scenarioBadge, scenarioModeOptions, skillSection, toggleCatalogTag,
+  scenarioBadge, scenarioModeOptions, scenariosUsing, skillGroup, skillResults, skillSection, skillSourceLabel, toggleCatalogTag,
+  matchesName, resolveName, skillLanding,
 } = await import('data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64'));
 
 const skill = (id, displayName, extra = {}) => ({
@@ -112,8 +114,75 @@ const wider = catalogAlternative(folders, 'scenario', { ...saved.filters, catego
 assert.equal(wider.count, 1);
 assert.equal(wider.scope, 'scenario');
 assert.deepEqual(wider.filters, { ...saved.filters, category: '' });
-assert.equal(catalogAlternative(scan, 'mine', emptyFilters, 'помощник').scope, 'radar');
+assert.equal(catalogAlternative(scan, 'skill', emptyFilters, 'помощник').scope, 'radar');
 assert.equal(catalogAlternative(scan, 'mine', emptyFilters, 'внутреннее').scope, 'builtin');
+
+const ui = skill('apply-shadmer-ui', 'Собрать экран на Shadmer UI', { category: 'design', tags: ['дизайн', 'UI'] });
+const design = skill('design-reference-analysis', 'Разобрать дизайн по примерам', {
+  category: 'design', description: 'Адаптировать приёмы из примеров', tags: ['дизайн'],
+});
+const helper = skill('kit-curator', 'Адаптировать скилл для Radar', { isRadar: true, tags: ['Radar'] });
+assert.equal(skillSourceLabel({ ...helper, category: 'radar' }), 'В личной библиотеке');
+assert.equal(skillSourceLabel({ ...helper, bundledFor: { root: '/profile', inboxStatus: 'missing' } }), 'В комплекте Radar');
+const inbox = skill('library-care', 'Разобрать входящие материалы', { isRadar: true });
+const bundled = { ...inbox, id: 'skill:bundled/library-care', bundledFor: { root: '/profile', inboxStatus: 'missing' } };
+const starter = [bundled, helper, ...scan.skills.slice(3)];
+assert.deepEqual(skillLanding(starter), { empty: true, scope: 'radar' });
+assert.deepEqual(skillLanding([]), { empty: true, scope: 'mine' });
+assert.equal(filterSkills({ ...scan, skills: starter }, emptyFilters, '', skillLanding(starter).scope).length, 2);
+const usesInbox = skill('uses-inbox', 'Проверка', { isScenario: true, skillRefs: [inbox.name] });
+const namesake = skill(inbox.name, 'Обычный скилл');
+assert.deepEqual(skillLanding([...starter, usesInbox]), { empty: false, scope: 'mine' });
+assert.equal(matchesName(bundled, inbox.name), false);
+assert.deepEqual(resolveName([usesInbox, bundled], inbox.name), []);
+assert.deepEqual(resolveName([usesInbox, bundled, namesake], inbox.name), [namesake]);
+assert.deepEqual(scenariosUsing([usesInbox, bundled, namesake], bundled), []);
+assert.deepEqual(scenariosUsing([usesInbox, bundled, namesake], namesake), [usesInbox]);
+const library = { ...scan, skills: [design, ui, helper, inbox, ...scan.skills.slice(3)] };
+const combined = skillResults(library, emptyFilters, 'Адаптиро');
+assert.deepEqual(ids(combined.skills), [helper.id, design.id]);
+assert.deepEqual(combined.skills.map(skillGroup), ['Помощники Radar', 'Скиллы и сценарии']);
+assert.equal(combined.grouped, true);
+const broad = skillResults(library, emptyFilters, 'а').skills.map(skillGroup);
+assert.equal(broad.filter((group, i) => broad[i - 1] !== group).length, 2);
+assert.deepEqual(ids(filterSkills(library, emptyFilters, 'Разобрать вхо')), [inbox.id]);
+assert.deepEqual(ids(filterSkills(library, emptyFilters, '  ')), [design.id, ui.id]);
+assert.deepEqual(ids(filterSkills(library, emptyFilters, 'Адаптиро', 'skill')), [design.id]);
+assert.deepEqual(ids(filterSkills(library, emptyFilters, 'Адаптиро', 'radar')), [helper.id]);
+assert.deepEqual(ids(filterSkills(library, { ...emptyFilters, tags: ['radar'] }, 'Адаптиро')), [helper.id]);
+assert.deepEqual(ids(filterSkills(library, { ...emptyFilters, category: 'design' }, 'Адаптиро')), [design.id]);
+assert.equal(buildSkillTabs(library.skills, '', 'Адаптиро')[0].count, 4);
+assert.equal(skillCategories(library.skills, 'mine', '', 'Адаптиро')[0].label, 'Все категории (4)');
+const queryVisit = { section: 'lib', scope: 'mine', filters: { ...emptyFilters, tags: ['Radar'] } };
+const opened = initialCatalogVisit('lib', 'mine', queryVisit, helper, 'mine', {}, library.skills, 'Адаптиро');
+assert.deepEqual(opened, { ...queryVisit, selected: helper.id });
+assert.equal(initialCatalogVisit('lib', 'mine', queryVisit, helper, 'mine').scope, 'radar');
+
+const standalone = { ...emptyFilters, withoutScenarios: true };
+const linked = { ...library, skills: [...library.skills,
+  skill('review-design', 'Проверить экран', { isScenario: true, category: 'development', skillRefs: [design.name.toUpperCase()] }),
+  skill('other', 'Другой', { origin: 'harness-builtin', isScenario: true, skillRefs: [ui.name] }),
+  skill('plugin', 'Плагин', { origin: 'harness-plugin', isScenario: true, skillRefs: [ui.name] }),
+] };
+assert.deepEqual(ids(filterSkills(library, standalone, '', 'skill')), [design.id, ui.id]);
+assert.deepEqual(ids(filterSkills(linked, standalone, '', 'skill')), [ui.id]);
+assert.deepEqual(ids(scenariosUsing(linked.skills, design)), ['review-design']);
+assert.deepEqual(scenariosUsing(linked.skills, ui), []);
+assert.equal(skillResults(linked, emptyFilters, '', 'skill').withoutScenarios, 1);
+assert.equal(skillResults(linked, emptyFilters, 'Адаптиро', 'skill').withoutScenarios, 0);
+assert.deepEqual(ids(filterSkills(linked, { ...standalone, category: 'design', tags: ['Дизайн', 'ui'] }, 'shadmer ui', 'skill')), [ui.id]);
+const standaloneVisit = { ...queryVisit, scope: 'skill', filters: standalone };
+assert.equal(initialCatalogVisit('lib', 'mine', standaloneVisit, ui, 'skill', {}, linked.skills).filters, standalone);
+assert.equal(initialCatalogVisit('lib', 'mine', standaloneVisit, design, 'skill', {}, linked.skills).filters, emptyFilters);
+assert.deepEqual(catalogAlternative(linked, 'skill', standalone, 'Адаптиро').filters, emptyFilters);
+const rescanned = { ...linked, skills: [...linked.skills,
+  skill('second', 'Повторный', { isScenario: true, skillRefs: [ui.name, design.name, design.name] }),
+] };
+assert.deepEqual(ids(scenariosUsing(rescanned.skills, design)), ['review-design', 'second']);
+assert.deepEqual(ids(filterSkills(rescanned, standalone, '', 'skill')), []);
+for (const scope of ['mine', 'scenario', 'builtin', 'radar', 'all']) {
+  assert.equal(skillResults(linked, standalone, '', scope).withoutScenarios, undefined);
+}
 
 const setup = skill('client', 'Создать фронтенд', {
   category: 'Фронтенд', isScenario: true, scenarioMode: 'setup', scenarioWhen: 'Рабочая папка готова',
@@ -210,4 +279,4 @@ assert.equal(initialCatalogVisit('plugins', 'all', undefined, scan.plugins[0]).s
 assert.deepEqual(findGlobalResults(scan, null, null, 'внутреннее')[0].action, { kind: 'skill', id: 'system' });
 assert.deepEqual(findGlobalResults(scan, null, null, 'embedded'), []);
 assert.deepEqual(ids(scan.plugins), ['graphics', 'photo', 'labels', 'app']);
-console.log('Catalog categories, scenario modes, scopes, plugin filters, tags, ordering and global search passed.');
+console.log('Catalog categories, scenario links, helper search, modes, scopes, plugin filters, tags and ordering passed.');

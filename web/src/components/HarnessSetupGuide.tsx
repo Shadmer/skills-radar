@@ -1,11 +1,14 @@
 import { X } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { CopyButton } from './CopyButton.js';
-import { LibraryHelper, type HelperProps } from './LibraryHelper.js';
+import { LibraryHelper } from './LibraryHelper.js';
+import { localPath, type HelperSetup } from '../../../shared/helperPrompt.js';
 import { useDialogBackdrop } from './dialogBackdrop.js';
 import '../styles/setup.css';
 
-interface HarnessSetupDialogProps extends HelperProps {
+interface HarnessSetupDialogProps {
+  setup?: HelperSetup;
+  libraryPath?: string;
   onClose: () => void;
 }
 
@@ -23,8 +26,7 @@ export function HarnessSetupDialog({ libraryPath, onClose, ...helper }: HarnessS
     };
   }, []);
 
-  const root = (libraryPath?.trim() || '~/.agents').replace(/[\\/]+$/, '');
-  const forwardRoot = root.replaceAll('\\', '/');
+  const forwardRoot = localPath(libraryPath) ?? libraryPath ?? '~/.agents';
   const example = [
     '---',
     'name: interface-check',
@@ -56,7 +58,7 @@ export function HarnessSetupDialog({ libraryPath, onClose, ...helper }: HarnessS
         </button>
       </header>
       <div className="setup-dialog-body">
-        <LibraryHelper libraryPath={libraryPath} {...helper} />
+        <LibraryHelper {...helper} />
         <p>Скопируй команду из карточки и добавь задачу. Например, <code>$interface-check Проверь форму поиска с клавиатуры</code>.</p>
         <p>Команда работает, если агент видит скилл и поддерживает такой вызов. Иначе покажи ему путь к <code>SKILL.md</code>.</p>
         <div className="setup-item">

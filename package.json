@@ -1,6 +1,6 @@
 {
   "name": "skills-radar",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "private": true,
   "type": "module",
   "engines": {
@@ -16,7 +16,7 @@
     "start": "node dist/server/server/index.js",
     "cli": "node dist/server/server/cli.js",
     "package": "npm run build && node scripts/package.mjs",
-    "test": "npm run build:server && node scripts/check-catalog.mjs && cd dist/server && node --test",
+    "test": "npm run build:server && node scripts/check-catalog.mjs && node scripts/check-sources.mjs && node scripts/check-controller.mjs && cd dist/server && node --test",
     "typecheck": "tsc -p tsconfig.server.json --noEmit && tsc -p tsconfig.web.json --noEmit"
   },
   "dependencies": {

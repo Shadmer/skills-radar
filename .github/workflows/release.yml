@@ -7,35 +7,10 @@ permissions:
   contents: read
 
 jobs:
-  verify-linux:
+  build:
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '24'
-          package-manager-cache: false
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.13'
-      - uses: actions/setup-dotnet@v6
-        with:
-          dotnet-version: '10.0.x'
-      - run: npm ci
-      - run: npm test
-      - run: npm run package
-      - run: python -I -B scripts/check-distributions.py
-
-  draft:
-    needs: verify-linux
     runs-on: windows-latest
     timeout-minutes: 20
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v7
         with:
@@ -53,8 +28,58 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
-      - run: npm run package
-      - run: python -I -B scripts/check-distributions.py
+      - run: npm run package -- --full
+      - run: python -I -B scripts/check-distributions.py --full
+      - uses: actions/upload-artifact@v7
+        with:
+          name: radar-packages
+          path: dist/packages/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 2
+
+  # Test the actual release archives on each target, including both CPU families.
+  verify-unix:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-15-intel, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@v8
+        with:
+          name: radar-packages
+          path: dist/packages/
+      - run: npm ci
+      - run: npm test
+      - run: python -I -B scripts/check-distributions.py --full
+
+  draft:
+    needs: verify-unix
+    runs-on: windows-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: radar-packages
+          path: dist/packages/
       - name: Create a draft from the verified archives
         shell: pwsh
         env:
@@ -67,7 +92,9 @@ jobs:
           $sums = "dist/packages/$v/SHA256SUMS"
           $assets = @(foreach ($line in Get-Content $sums) {
             if ($line -notmatch '^[a-f0-9]{64}  (skills-radar-[a-z0-9.-]+)$') { throw 'Invalid manifest' }
-            "dist/packages/$v/$($Matches[1])"
+            $archive = "dist/packages/$v/$($Matches[1])"
+            if ((Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash -ne $line.Substring(0, 64)) { throw 'Checksum mismatch' }
+            $archive
           })
           if ($assets.Count -ne 7) { throw 'Expected seven archives' }
           gh release create "v$v" @assets $sums --draft --target "$env:GITHUB_SHA" --title "Skills Radar v$v" --notes-file $notes

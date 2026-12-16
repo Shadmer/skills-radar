@@ -1,4 +1,5 @@
 """Write offline distributions from an allowlist. Only release builds need Python 3.10+."""
+import argparse
 import gzip
 import hashlib
 import io
@@ -16,7 +17,12 @@ import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = sys.argv[1]
+parser = argparse.ArgumentParser()
+parser.add_argument("version")
+parser.add_argument("windows_node", nargs="?")
+parser.add_argument("--full", action="store_true", help="Require a .NET SDK and build all desktop packages available here")
+args = parser.parse_args()
+VERSION = args.version
 OUT = ROOT / "dist" / "packages" / VERSION
 MANIFEST = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
 EPOCH = 946684800  # 2000-01-01. Fixed timestamps for reproducible archives.
@@ -25,7 +31,6 @@ if VERSION != MANIFEST["version"] or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+",
     raise ValueError("Invalid version")
 if OUT.resolve() != OUT:
     raise ValueError("Unexpected output link")
-OUT.mkdir(parents=True, exist_ok=True)
 
 
 def read(path):
@@ -54,9 +59,9 @@ def licenses(cli):
 def contents(platform):
     cli = platform == "linux-cli"
     launchers = {
-        "windows": ["start-radar.cmd", "stop-radar.cmd", "radar-ctl.mjs", "radar.cmd"],
+        "windows": ["start-radar.cmd", "stop-radar.cmd", "radar-ctl.mjs", "radar-process.mjs", "radar.cmd"],
         "linux": ["start-radar.sh", "radar"],
-        "desktop": ["start-radar.sh", "radar", "radar-ctl.mjs"],
+        "desktop": ["start-radar.sh", "radar", "radar-ctl.mjs", "radar-process.mjs"],
         "linux-cli": ["radar"],
     }
     meta = {k: MANIFEST[k] for k in ("name", "version", "type", "private", "engines")}
@@ -68,9 +73,12 @@ def contents(platform):
         "THIRD-PARTY-NOTICES.txt": licenses(cli),
         "README.md": read("scripts/linux-cli.md" if cli else "scripts/distribution.md"),
     }
-    for name in ("SKILL.md", "agents/openai.yaml", "references/format.md"):
-        skill = "resources/skills/radar-library/" + name
-        files[skill] = read(skill)
+    for helper in ("kit-curator", "library-care"):
+        for name in ("SKILL.md", "agents/openai.yaml"):
+            skill = f"resources/skills/{helper}/{name}"
+            files[skill] = read(skill)
+    guide = "resources/skills/kit-curator/references/format.md"
+    files[guide] = read(guide)
     if platform in ("windows", "desktop"):
         files["dist/server/shared/catalogSchema.js"] = read("dist/server/shared/catalogSchema.js")
     if not cli:
@@ -116,22 +124,29 @@ def portable(executable):
     files["runtime/LICENSE"] = (node.parent / "LICENSE").read_bytes()
     files["runtime/VERSION"] = subprocess.check_output([node, "--version"]).strip() + b"\n"
     files["README.md"] = read("scripts/windows-portable.md")
-    files["SkillsRadar.exe"] = publish_launcher("win-x64")
+    publish_launcher("win-x64", files)
     return files
 
 
 def find_dotnet():
-    found = shutil.which("dotnet")
-    if found:
-        return found
     local = Path.home() / ".dotnet" / ("dotnet.exe" if sys.platform == "win32" else "dotnet")
-    return str(local) if local.is_file() else None
+    for candidate in (shutil.which("dotnet"), local):
+        if not candidate or not Path(candidate).is_file():
+            continue
+        try:
+            result = subprocess.run([candidate, "--version"], cwd=ROOT, capture_output=True, timeout=15)
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        sdk = re.match(rb"^(\d+)\.\d+\.\d+", result.stdout.strip())
+        if result.returncode == 0 and sdk and int(sdk[1]) >= 10:
+            return str(candidate)
+    return None
 
 
 DOTNET = find_dotnet()
 
 
-def publish_launcher(rid):
+def publish_launcher(rid, files):
     """Publish the self-contained single-file launcher for one runtime identifier."""
     if not DOTNET:
         raise ValueError("Building the desktop launcher needs the .NET SDK (dotnet)")
@@ -140,23 +155,34 @@ def publish_launcher(rid):
     read("web/public/favicon.ico")
     name = "SkillsRadar.exe" if rid.startswith("win") else "SkillsRadar"
     with tempfile.TemporaryDirectory(prefix="radar launcher ") as tmp:
-        subprocess.run([DOTNET, "publish", str(project), "-c", "Release", "-r", rid, "--self-contained", "true",
+        subprocess.run([DOTNET, "publish", str(project), "--disable-build-servers", "-c", "Release", "-r", rid, "--self-contained", "true",
                         "-p:PublishSingleFile=true", "-p:Version=" + VERSION, "-o", tmp, "--nologo"],
                        cwd=ROOT, check=True, stdout=sys.stderr)
-        return Path(tmp, name).read_bytes()
+        files[name] = Path(tmp, name).read_bytes()
+    # Include the notices for the exact .NET runtime embedded into this launcher.
+    assets = json.loads((project.parent / "obj/project.assets.json").read_text(encoding="utf-8-sig"))
+    package = "microsoft.netcore.app.runtime." + rid
+    frameworks = assets["project"]["frameworks"].values()
+    runtime = next(dep for fw in frameworks for dep in fw.get("downloadDependencies", [])
+                   if dep["name"].lower() == package)
+    version = runtime["version"].strip("[]").split(",")[0]
+    folders = [Path(base, package, version) for base in assets["packageFolders"]]
+    folder = next(path for path in folders if path.is_dir())
+    for notice in ("LICENSE.TXT", "THIRD-PARTY-NOTICES.TXT"):
+        files["THIRD-PARTY-NOTICES.txt"] += b"\n\n.NET " + version.encode("ascii") + b"\n" + (folder / notice).read_bytes()
 
 
 # Official Node.js bundled into the Linux and macOS desktop packages. Keep in sync with the tested Node 24 line.
 NODE_VERSION = "24.22.3"
 NODE_DIST = f"https://nodejs.org/dist/v{NODE_VERSION}"
 NODE_CACHE = ROOT / "dist" / "node-cache" / f"v{NODE_VERSION}"
+# Pinned from https://nodejs.org/dist/v24.22.3/SHASUMS256.txt. Never trust a checksum from the writable cache.
 NODE_ARCHIVES = {
-    "linux-x64": "linux-x64",
-    "linux-arm64": "linux-arm64",
-    "osx-x64": "darwin-x64",
-    "osx-arm64": "darwin-arm64",
+    "linux-x64": "061ec3e3062115705b56b51fa9cc330ab50d34b6969387d4e4b1a50c6809acc2",
+    "linux-arm64": "261af2af250dfd7e9f25cf151d1b2713a0adf8f10a9ad116c4947f68627affe8",
+    "osx-x64": "977614af0504c81045e7fd85596dbca0e5f951b96681516dadafedcca8c447f7",
+    "osx-arm64": "ff6e17d4874b76d272212b908cc020d6e815fba5a6c7eaaa06add725840307fd",
 }
-_node_sums = None
 
 
 def download(url):
@@ -166,22 +192,12 @@ def download(url):
 
 def bundled_node(rid):
     """Return (node binary, LICENSE) from the official Node.js archive after checking SHA-256."""
-    global _node_sums
-    name = f"node-v{NODE_VERSION}-{NODE_ARCHIVES[rid]}.tar.gz"
-    NODE_CACHE.mkdir(parents=True, exist_ok=True)
-    if _node_sums is None:
-        sums_path = NODE_CACHE / "SHASUMS256.txt"
-        if not sums_path.is_file():
-            sums_path.write_bytes(download(f"{NODE_DIST}/SHASUMS256.txt"))
-        _node_sums = {}
-        for line in sums_path.read_text(encoding="ascii").splitlines():
-            parts = line.split()
-            if len(parts) == 2:
-                _node_sums[parts[1]] = parts[0]
-    expected = _node_sums.get(name)
-    if not expected or not re.fullmatch(r"[0-9a-f]{64}", expected):
-        raise ValueError(f"No SHA-256 for {name}")
+    name = f"node-v{NODE_VERSION}-{rid.replace('osx-', 'darwin-')}.tar.gz"
+    expected = NODE_ARCHIVES[rid]
     archive_path = NODE_CACHE / name
+    if archive_path.resolve() != archive_path or (archive_path.exists() and archive_path.stat().st_nlink != 1):
+        raise ValueError("Unsafe Node.js cache path")
+    NODE_CACHE.mkdir(parents=True, exist_ok=True)
     data = archive_path.read_bytes() if archive_path.is_file() else b""
     if hashlib.sha256(data).hexdigest() != expected:
         data = download(f"{NODE_DIST}/{name}")
@@ -199,7 +215,7 @@ def bundled_node(rid):
 
 def desktop(rid):
     files = contents("desktop")
-    files["SkillsRadar"] = publish_launcher(rid)
+    publish_launcher(rid, files)
     files["runtime/bin/node"], files["runtime/LICENSE"] = bundled_node(rid)
     files["runtime/VERSION"] = f"v{NODE_VERSION}\n".encode("ascii")
     files["README.md"] = read("scripts/macos-portable.md" if rid.startswith("osx") else "scripts/linux-portable.md")
@@ -229,25 +245,10 @@ def tar_bytes(prefix, files):
     return output.getvalue()
 
 
-def save(name, data):
-    path = OUT / name
-    if path.resolve() != path or (path.exists() and path.stat().st_nlink != 1):
-        raise ValueError("Unsafe output file")
-    path.write_bytes(data)
-
-
-hashes = []
-targets = ["linux", "linux-cli"]
-if len(sys.argv) > 2:
-    targets.append("windows-portable-x64")
-if DOTNET:
-    targets += ["linux-x64", "linux-arm64", "macos-x64", "macos-arm64"]
-else:
-    print("Skipping Linux and macOS desktop packages: the .NET SDK (dotnet) was not found.", file=sys.stderr)
-for target in targets:
+def build_archive(target, staging):
     prefix = f"skills-radar-{VERSION}-{target}"
     if target == "windows-portable-x64":
-        bundle = portable(sys.argv[2])
+        bundle = portable(args.windows_node)
     elif target.startswith(("macos-", "linux-")) and target != "linux-cli":
         rid = ("osx-" if target.startswith("macos-") else "linux-") + target.split("-", 1)[1]
         bundle = desktop(rid)
@@ -256,7 +257,34 @@ for target in targets:
     windows = target.startswith("windows")
     archive_name = prefix + (".zip" if windows else ".tar.gz")
     binary = (zip_bytes if windows else tar_bytes)(prefix, bundle)
-    save(archive_name, binary)
-    hashes.append(hashlib.sha256(binary).hexdigest() + "  " + archive_name)
-    print(f"{archive_name}  {len(binary):,} bytes")
-save("SHA256SUMS", ("\n".join(hashes) + "\n").encode("ascii"))
+    (staging / archive_name).write_bytes(binary)
+    print(f"{archive_name}  {len(binary):,} bytes", flush=True)
+    return hashlib.sha256(binary).hexdigest() + "  " + archive_name
+
+
+targets = ["linux", "linux-cli"]
+if DOTNET:
+    if args.windows_node:
+        targets.append("windows-portable-x64")
+    targets += ["linux-x64", "linux-arm64", "macos-x64", "macos-arm64"]
+elif args.full:
+    sys.exit("Desktop packages require .NET SDK 10 or later. Check dotnet --version in the project directory.")
+elif any(OUT.glob(f"skills-radar-{VERSION}-*64.*")):
+    sys.exit("Desktop packages exist here. Use .NET SDK 10+ to rebuild them together.")
+else:
+    print("No .NET SDK 10+ found. Building compact Linux packages only.", file=sys.stderr)
+
+# A failed restore or download must leave the previous archives and their manifest intact.
+OUT.parent.mkdir(parents=True, exist_ok=True)
+with tempfile.TemporaryDirectory(prefix=".staging-", dir=OUT.parent) as tmp:
+    staging = Path(tmp)
+    hashes = [build_archive(target, staging) for target in targets]
+    archives = sorted(staging.iterdir())
+    sums = staging / "SHA256SUMS"
+    sums.write_bytes(("\n".join(hashes) + "\n").encode("ascii"))
+    OUT.mkdir(exist_ok=True)
+    for file in [*archives, sums]:
+        path = OUT / file.name
+        if path.resolve() != path or (path.exists() and path.stat().st_nlink != 1):
+            raise ValueError("Unsafe output file")
+        file.replace(path)

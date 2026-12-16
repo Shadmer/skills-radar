@@ -7,6 +7,7 @@ import '../styles/sources-docs.css';
 
 interface LibraryDocsListProps {
   documents: DocumentRef[];
+  hasHiddenRules: boolean;
   libraryId: string;
   onOpenFile: (path: string, title: string) => void;
 }
@@ -32,14 +33,18 @@ function sortRules(a: DocumentRef, b: DocumentRef): number {
   return a.name.localeCompare(b.name, 'en');
 }
 
-export function LibraryDocsList({ documents, libraryId, onOpenFile }: LibraryDocsListProps) {
+export function LibraryDocsList({ documents, hasHiddenRules, libraryId, onOpenFile }: LibraryDocsListProps) {
   const rules = [...documents].sort(sortRules);
 
   return (
     <section className="library-docs-section" aria-label="Глобальные правила">
       <h3 className="library-docs-heading">Глобальные правила</h3>
       {!rules.length ? (
-        <p className="item-desc">Глобальные файлы правил (<code>AGENTS.md</code>, <code>CLAUDE.md</code>) пока не найдены.</p>
+        <p className="item-desc">
+          {hasHiddenRules
+            ? 'Все найденные правила скрыты фильтром. Измени выбор в разделе «Агенты».'
+            : <>Глобальные файлы правил (<code>AGENTS.md</code>, <code>CLAUDE.md</code>) пока не найдены.</>}
+        </p>
       ) : (
         <div className="library-docs-list">
           {rules.map((doc) => {

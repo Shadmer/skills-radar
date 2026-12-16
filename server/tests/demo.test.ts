@@ -44,7 +44,9 @@ test('demo and personal tabs have independent scans, files, summaries and projec
   assert.equal(skillCommand({ ...skill, demoProject: 'invalid`path' }), '');
   assert.equal((await get<ProjectsResponse>('demo/projects')).data.length, 0);
   assert.equal((await get<ProjectsResponse>('projects')).data.length, 1);
-  assert.equal((await get<LibrariesResponse>('demo/libraries')).helperPath, undefined);
+  const demoLibraries = await get<LibrariesResponse>('demo/libraries');
+  assert.equal(demoLibraries.bundledHelpers, undefined);
+  assert.equal(demoLibraries.inbox, undefined);
   for (const route of ['demo/libraries', 'demo/scan', 'demo/projects', 'demo/summary', 'demo/playbooks']) {
     assert.ok(!JSON.stringify(await get(route)).includes('skills-radar-test-'), route);
   }

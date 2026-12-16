@@ -27,4 +27,4 @@ await build({
 
 const python = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
 const node = process.platform === 'win32' && process.arch === 'x64' ? [process.execPath] : [];
-execFileSync(python, ['-I', '-B', 'scripts/package.py', pkg.version, ...node], { cwd: root, stdio: 'inherit' });
+execFileSync(python, ['-I', '-B', 'scripts/package.py', pkg.version, ...node, ...process.argv.slice(2)], { cwd: root, stdio: 'inherit' });

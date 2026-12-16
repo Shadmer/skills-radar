@@ -3,12 +3,11 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createServer } from 'node:http';
 import { promisify } from 'node:util';
-import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const [folder, version] = process.argv.slice(2);
+const [folder, version, mode] = process.argv.slice(2);
 const { createRadarServer, listenRadar } = await import(pathToFileURL(join(folder, 'dist/server/server/index.js')).href);
 const config = JSON.parse(await readFile(join(folder, 'radar.local.json'), 'utf8'));
 const server = createRadarServer(config, { configDir: folder, webRoot: join(folder, 'dist/web') });
@@ -28,9 +27,19 @@ try {
   const health = await (await get('/api/health')).json();
   assert.equal(health.version, version);
   assert.equal(health.app, 'skills-radar');
-  assert.equal(health.catalogSchema, 3);
+  assert.equal(health.catalogSchema, 4);
   const libraries = await (await get('/api/libraries')).json();
-  assert.equal(libraries.helperPath, join(folder, 'resources', 'skills', 'radar-library', 'SKILL.md'));
+  assert.deepEqual(libraries.bundledHelpers.map(helper => helper.name), ['kit-curator', 'library-care']);
+  for (const helper of libraries.bundledHelpers) {
+    assert.equal(helper.filePath, join(folder, 'resources', 'skills', helper.name, 'SKILL.md'));
+    assert.equal(helper.isRadar, true);
+    assert.equal(helper.bundledFor.root, config.paths.globalAgentsDir);
+  }
+  assert.equal(libraries.inbox.status, 'missing');
+  assert.equal(libraries.inbox.path, join(config.paths.globalAgentsDir, 'inbox'));
+  const training = await (await get('/api/demo/libraries')).json();
+  assert.equal(training.bundledHelpers, undefined);
+  assert.equal(training.inbox, undefined);
   // Probe a port held by this test, without starting a detached process or opening a window.
   await writeFile(join(folder, 'radar.local.json'), JSON.stringify({ ...config, server: { ...config.server, port } }));
   if (folder.endsWith('-windows-portable-x64')) {
@@ -39,7 +48,7 @@ try {
     assert.match((await verify()).stdout, /already running/);
     // Same app version, older schema. The launcher must refuse reuse without stopping the server.
     const old = createServer((_, res) => {
-      res.end(JSON.stringify({ ...health, port: old.address().port, catalogSchema: 2 }));
+      res.end(JSON.stringify({ ...health, port: old.address().port, catalogSchema: 3 }));
     });
     await listenRadar(old, 0);
     const settings = join(folder, 'radar.local.json');
@@ -60,16 +69,11 @@ try {
     } finally {
       await writeFile(manifest, original);
     }
-  } else if (process.platform !== 'win32' || process.env.RADAR_TEST_POSIX === '1') {
+  } else if (mode !== 'cross' && (process.platform !== 'win32' || process.env.RADAR_TEST_POSIX === '1')) {
     const [command, ...args] = process.platform === 'win32'
       ? ['sh', 'launcher/start-radar.sh'] : ['./launcher/start-radar.sh'];
-    // A cross-built package may bundle Node.js for another CPU or OS; then this host cannot run its launcher.
-    const bundled = join(folder, 'runtime/bin/node');
-    const runnable = !existsSync(bundled) || await promisify(execFile)(bundled, ['--version'], { timeout: 8000 }).then(() => true, () => false);
-    if (runnable) {
-      const probe = promisify(execFile)(command, [...args, '--no-browser'], { cwd: folder, timeout: 8000 });
-      await assert.rejects(probe, { code: 1, stderr: /port is busy/ });
-    }
+    const probe = promisify(execFile)(command, [...args, '--no-browser'], { cwd: folder, timeout: 8000 });
+    await assert.rejects(probe, { code: 1, stderr: /port is busy/ });
   }
   const books = await (await get('/api/playbooks')).json();
   const scan = await (await get('/api/scan')).json();

@@ -5,11 +5,13 @@ import { catalogTags, tagKey } from '../../../shared/tags.js';
 import { matchesSkill, skillTitle } from '../../../shared/library.js';
 import { matches, searchRank } from '../../../shared/search.js';
 import { harnessLabel, pluginGroupLabel } from './format.js';
+import { scenariosBySkill } from './skillRelations.js';
 
 export interface CatalogFilterCriteria {
   tags: string[];
   sort: 'auto' | 'asc' | 'desc';
   category: string;
+  withoutScenarios: boolean;
   scenarioMode: NonNullable<SkillItem['scenarioMode']> | '';
   pluginHarness: string;
   pluginGroup: string;
@@ -17,7 +19,8 @@ export interface CatalogFilterCriteria {
 }
 
 export const emptyFilters: CatalogFilterCriteria = {
-  tags: [], sort: 'auto', category: '', scenarioMode: '', pluginHarness: '', pluginGroup: '', enabledOnly: false,
+  tags: [], sort: 'auto', category: '', scenarioMode: '', withoutScenarios: false,
+  pluginHarness: '', pluginGroup: '', enabledOnly: false,
 };
 export type SkillSourceTab = 'mine' | 'skill' | 'scenario' | 'radar' | 'builtin';
 export type PluginSourceTab = 'authored' | 'app-backed' | 'all';
@@ -27,23 +30,26 @@ export interface CatalogVisit {
   filters: CatalogFilterCriteria;
   scope: SkillSourceTab | PluginSourceTab;
   selected?: string;
+  selectedQuery?: string;
 }
 
 export function initialCatalogVisit(
   section: string, defaultScope: CatalogVisit['scope'], saved?: CatalogVisit,
   target?: SkillItem | PluginItem, initialScope?: SkillSourceTab,
   notes: Record<string, NoteEntry> = {},
+  skills: SkillItem[] = [], query = '',
 ): CatalogVisit {
   if (!target && !initialScope && saved) return saved;
   if (target && 'harnessId' in target) {
     const scope = target.group === 'authored' || target.group === 'app-backed' ? target.group : 'all';
     return { section, scope, filters: emptyFilters, selected: target.id };
   }
-  const scope = target && (!initialScope || !matchesSkillScope(target, initialScope))
+  const scope = target && (!initialScope || !matchesSkillScope(target, initialScope, query))
     ? skillSection(target) : initialScope;
   // Keep the table's filters when opening a row, but never let a saved filter hide a linked card.
   const filters = saved && saved.scope === scope && (!target || (
     matchesCategory(target, saved.filters.category)
+    && (!saved.filters.withoutScenarios || !scenariosBySkill(skills).has(target.name.toLowerCase()))
     && matchesScenarioMode(target, saved.filters.scenarioMode)
     && matchesTags(catalogTags(target, notes[target.noteKey]), saved.filters.tags)
   )) ? saved.filters : emptyFilters;
@@ -83,6 +89,7 @@ export function skillSection(skill: SkillItem): SkillSourceTab | null {
 }
 
 export function skillKind(skill: SkillItem) {
+  if (skill.bundledFor) return 'В комплекте Radar';
   switch (skillSection(skill)) {
     case 'builtin': return 'Встроенный скилл';
     case 'scenario': return 'Сценарий';
@@ -92,17 +99,31 @@ export function skillKind(skill: SkillItem) {
   }
 }
 
+export function skillSourceLabel(skill: SkillItem) {
+  const kind = skillKind(skill);
+  if (skill.bundledFor) return kind;
+  if (skill.isRadar && skill.origin === 'global') return 'В личной библиотеке';
+  return skill.category ? kind + ' · ' + categoryLabel(skill.category) : kind;
+}
+
 export function scenarioBadge(skill: SkillItem) {
   if (skillSection(skill) !== 'scenario') return;
   const text = scenarioModeLabel(skill.scenarioMode);
   if (text) return { text, tone: skill.scenarioMode === 'setup' ? 'ok' : 'info' } as const;
 }
 
-export function matchesSkillScope(skill: SkillItem, scope: SkillSourceTab | 'all'): boolean {
+export function matchesSkillScope(skill: SkillItem, scope: SkillSourceTab | 'all', query = ''): boolean {
   const section = skillSection(skill);
-  if (scope === 'mine') return section === 'skill' || section === 'scenario';
+  if (scope === 'mine') return section === 'skill' || section === 'scenario' || (section === 'radar' && !!query.trim());
   if (scope === 'all') return section !== null;
   return section === scope;
+}
+
+// A reset clears the query. Choose a populated tab even when the only entries are helpers.
+export function skillLanding(skills: SkillItem[]) {
+  const empty = !skills.some(skill => matchesSkillScope(skill, 'mine'));
+  const helpersOnly = empty && skills.some(skill => matchesSkillScope(skill, 'radar'));
+  return { empty, scope: helpersOnly ? 'radar' : 'mine' } as const;
 }
 
 const collator = new Intl.Collator('ru', { sensitivity: 'base', numeric: true });
@@ -129,15 +150,15 @@ export function scenarioModeOptions(skills: SkillItem[], scope: SkillSourceTab, 
   return options.length ? [{ value: '', label: 'Все назначения' }, ...options] : [];
 }
 
-export function skillCategories(skills: SkillItem[], scope: SkillSourceTab, selected = '') {
+export function skillCategories(skills: SkillItem[], scope: SkillSourceTab, selected = '', query = '') {
   if (scope === 'builtin' || scope === 'radar') return [];
   const folders = new Map<string, number>();
   let total = 0;
   for (const skill of skills) {
-    if (!matchesSkillScope(skill, 'mine')) continue;
+    if (!matchesSkillScope(skill, 'mine', query)) continue;
     const folder = skill.category || rootFolder;
     // Keep an empty category selected when changing from all entries to scenarios.
-    const count = matchesSkillScope(skill, scope) ? 1 : 0;
+    const count = matchesSkillScope(skill, scope, query) ? 1 : 0;
     if (!count && folder !== selected) continue;
     folders.set(folder, (folders.get(folder) ?? 0) + count);
     total += count;
@@ -149,11 +170,11 @@ export function skillCategories(skills: SkillItem[], scope: SkillSourceTab, sele
   return [{ value: '', label: 'Все категории (' + total + ')' }, ...options];
 }
 
-export function buildSkillTabs(skills: SkillItem[], category = '') {
+export function buildSkillTabs(skills: SkillItem[], category = '', query = '') {
   const labels = { mine: 'Все', skill: 'Скиллы', scenario: 'Сценарии', radar: 'Radar', builtin: 'Системные' };
   return (Object.keys(labels) as SkillSourceTab[]).map(id => {
     const secondary = id === 'radar' || id === 'builtin';
-    const count = skills.filter(skill => matchesSkillScope(skill, id) && (secondary || matchesCategory(skill, category))).length;
+    const count = skills.filter(skill => matchesSkillScope(skill, id, query) && (secondary || matchesCategory(skill, category))).length;
     return { id, label: labels[id], secondary, count };
   }).filter(tab => tab.count || !tab.secondary);
 }
@@ -166,15 +187,17 @@ function sorted<T>(
   return items.sort((a, b) => (byMatch && rank(a) - rank(b)) || direction * collator.compare(title(a), title(b)));
 }
 
-export function filterSkills(
+export function skillResults(
   scan: ScanSnapshot,
   criteria: CatalogFilterCriteria,
   query: string,
   scope: SkillSourceTab | 'all' = 'mine',
-): SkillItem[] {
+) {
+  const links = scope === 'skill' ? scenariosBySkill(scan.skills) : undefined;
+  let withoutScenarios = 0;
   const results: SkillItem[] = [];
   for (const skill of scan.skills) {
-    if (!matchesSkillScope(skill, scope) || !matchesCategory(skill, criteria.category)) continue;
+    if (!matchesSkillScope(skill, scope, query) || !matchesCategory(skill, criteria.category)) continue;
     if (!matchesScenarioMode(skill, criteria.scenarioMode)) continue;
     const note = scan.notes.notes[skill.noteKey];
     const tags = catalogTags(skill, note);
@@ -182,9 +205,30 @@ export function filterSkills(
     if (query && !matchesSkill(query, skill,
       ...skill.harnessIds.map(harnessLabel), note?.comment, ...tags.map(tag => '#' + tag),
     )) continue;
+    if (links) {
+      if (!links.has(skill.name.toLowerCase())) withoutScenarios++;
+      else if (criteria.withoutScenarios) continue;
+    }
     results.push(skill);
   }
-  return sorted(results, criteria.sort, query, skillTitle, s => searchRank(query, s.name, '$' + s.name, s.displayName));
+  const skills = sorted(results, criteria.sort, query, skillTitle, s => searchRank(query, s.name, '$' + s.name, s.displayName));
+  // Keep the strongest match first and each group together, even for a one-letter query.
+  const helpers = scope === 'mine' ? skills.filter(skill => skill.isRadar) : [];
+  if (helpers.length) {
+    const library = skills.filter(skill => !skill.isRadar);
+    return { skills: skills[0].isRadar ? [...helpers, ...library] : [...library, ...helpers], grouped: true };
+  }
+  return { skills, grouped: false, withoutScenarios: links ? withoutScenarios : undefined };
+}
+
+export function skillGroup(skill: SkillItem) {
+  return skill.isRadar ? 'Помощники Radar' : 'Скиллы и сценарии';
+}
+
+export function filterSkills(
+  scan: ScanSnapshot, criteria: CatalogFilterCriteria, query: string, scope: SkillSourceTab | 'all' = 'mine',
+) {
+  return skillResults(scan, criteria, query, scope).skills;
 }
 
 export function pluginsInScope(plugins: readonly PluginItem[], scope: PluginSourceTab): PluginItem[] {
@@ -252,6 +296,11 @@ export function catalogAlternative(
     if (count) return { scope: 'all' as const, filters: wider, count, label: 'Показать во всех плагинах' };
     return;
   }
+  if (filters.withoutScenarios) {
+    const anyLink = { ...filters, withoutScenarios: false };
+    const count = filterSkills(scan, anyLink, query, scope).length;
+    if (count) return { scope, filters: anyLink, count, label: 'Снять фильтр «Без сценариев»' };
+  }
   if (filters.scenarioMode) {
     const anyMode = { ...filters, scenarioMode: '' as const };
     const count = filterSkills(scan, anyMode, query, scope).length;
@@ -263,11 +312,12 @@ export function catalogAlternative(
     if (count) return { scope, filters: wider, count, label: 'Показать во всех категориях' };
   }
   if (!query.trim()) return;
-  const anyScope = { ...wider, scenarioMode: '' as const };
+  const anyScope = { ...wider, scenarioMode: '' as const, withoutScenarios: false };
   const labels = { mine: 'Показать в каталоге', radar: 'Показать в Radar', builtin: 'Показать в системных' };
   for (const id of ['mine', 'radar', 'builtin'] as const) {
     if (id === scope) continue;
-    const count = filterSkills(scan, anyScope, query, id).length;
-    if (count) return { scope: id, filters: anyScope, count, label: labels[id] };
+    const matches = filterSkills(scan, anyScope, query, id);
+    if (id === 'mine' && matches.every(skill => skill.isRadar)) continue;
+    if (matches.length) return { scope: id, filters: anyScope, count: matches.length, label: labels[id] };
   }
 }

@@ -11,9 +11,9 @@ import { favoriteKey, skillTitle, skillCommand } from '../../../shared/library.j
 import { FavoriteButton } from '../state/Favorites.js';
 import type { PluginItem, ScanSnapshot, SkillItem } from '../../../shared/contracts/index.js';
 import { SkillConnections, type SkillLinks } from './SkillConnections.js';
-import { categoryLabel, pluginSummary, skillSummary } from '../../../shared/labels.js';
+import { pluginSummary, skillSummary } from '../../../shared/labels.js';
 import type { Go } from '../state/useNavigation.js';
-import { scenarioBadge, skillKind } from '../utils/catalogFilter.js';
+import { scenarioBadge, skillGroup, skillSourceLabel } from '../utils/catalogFilter.js';
 import { harnessLabel, pluginSourceLabel } from '../utils/format.js';
 import { CatalogActions, type CatalogHandlers } from './CatalogActions.js';
 import { PluginSource, type SkillHandlers } from './CatalogCells.js';
@@ -32,17 +32,13 @@ const symbols = new Map(Object.entries({
   marketing: Megaphone, documents: FileText, writing: PenTool,
 }));
 
-function source(skill: SkillItem) {
-  const kind = skillKind(skill);
-  return skill.category ? kind + ' · ' + categoryLabel(skill.category) : kind;
-}
-
 interface Props extends CatalogHandlers, SkillLinks {
   rememberSkill: (id: string) => void;
   onCopiedCommand?: SkillHandlers['onCopiedCommand'];
   onGo?: Go;
   scan: ScanSnapshot;
   skills: SkillItem[];
+  grouped?: boolean;
   selectedId?: string;
   plugins?: PluginItem[];
   onPick: (id: string) => void;
@@ -80,7 +76,7 @@ function ScenarioGuide({ skill }: { skill: SkillItem }) {
 }
 
 export function ToolBrowser({
-  scan, skills, selectedId, plugins = [], onPick, onCopiedCommand, onGo,
+  scan, skills, grouped, selectedId, plugins = [], onPick, onCopiedCommand, onGo,
   playbooks, openCollection, openSkill, rememberSkill, ...actions
 }: Props) {
   const notes = scan.notes.notes;
@@ -91,8 +87,9 @@ export function ToolBrowser({
       return {
         id: skill.id,
         title: skillTitle(skill),
+        group: grouped ? skillGroup(skill) : undefined,
         badge: scenarioBadge(skill),
-        subtitle: [source(skill), ...skill.harnessIds.map(harnessLabel)].join(' · '),
+        subtitle: [skillSourceLabel(skill), ...skill.harnessIds.map(harnessLabel)].join(' · '),
         tags: catalogTags(skill, note),
         icon: skill.isRadar ? Radar : skill.isScenario ? Workflow : symbols.get(skill.name) ?? symbols.get(skill.category ?? '') ?? Layers,
         skill,
@@ -121,7 +118,7 @@ export function ToolBrowser({
             <>
               <div className="reader-heading">
                 <div className="prism-kicker-row">
-                  <div className="prism-kicker">{index + 1} / {skills.length} &nbsp; · &nbsp; {source(skill)}</div>
+                  <div className="prism-kicker">{index + 1} / {skills.length} &nbsp; · &nbsp; {skillSourceLabel(skill)}</div>
                   {badge && <Badge tone={badge.tone}>{badge.text}</Badge>}
                 </div>
                 <FavoriteButton id={favoriteKey(skill)} title={title} />
@@ -130,6 +127,9 @@ export function ToolBrowser({
                 <h2 className="prism-title">{title}</h2>
               </div>
               <p>{summary}</p>
+              {skill.bundledFor && <p className="item-desc">{skillCommand(skill)
+                ? 'Скопируй запрос в чат с агентом на этом компьютере. Подключать помощника заранее не нужно.'
+                : 'Папка входящих недоступна. Проверь путь в «Источниках».'}</p>}
               <InvokeBox text={skillCommand(skill)} onCopied={onCopiedCommand} />
               <ScenarioGuide skill={skill} />
               {skill.isScenario && connections}

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import type { HarnessId, HarnessReport, ScanWarning } from '../../../shared/contracts/index.js';
 import { harnessIds } from '../../../shared/scope.js';
 import { HarnessSetupDialog } from '../components/HarnessSetupGuide.js';
+import { LibraryHelper } from '../components/LibraryHelper.js';
 import { LibraryDocsList } from '../components/LibraryDocsList.js';
 import { OpenPathButtons } from '../components/OpenPathButtons.js';
 import { ProjectRootsCard } from '../components/ProjectRootsCard.js';
@@ -26,10 +27,10 @@ type Props = {
 
 export function SourcesPage({ radar, onOpenFile }: Props) {
   const [guideOpen, setGuideOpen] = useState(false);
-  const { snapshot, libraryId, library, selection } = radar;
+  const { snapshot, scan, libraryId, library, selection } = radar;
   const reports = snapshot?.harnesses ?? [];
-  const helpers = snapshot?.skills.filter(item => item.origin === 'global' && item.isRadar) ?? [];
-  const selected = selection ?? reports.filter((h) => h.status !== 'not-found').map((h) => h.id);
+  const rules = scan?.rulesAndGuides ?? [];
+  const selected = selection ?? scan?.harnesses.map(h => h.id) ?? [];
   const warnings = scanWarnings(radar);
   const partial = !!radar.errors.length || reports.some(h => h.status === 'partial');
   const roots = radar.projects?.roots ?? [];
@@ -50,13 +51,16 @@ export function SourcesPage({ radar, onOpenFile }: Props) {
 
   function renderHarness(id: HarnessId, report?: HarnessReport) {
     const canPreview = id === 'codex' || id === 'antigravity';
+    const checked = selected.includes(id);
+    const status = report?.status ?? 'not-found';
     return (
       <div key={id} className="source-harness">
         <label className="toggle-label">
-          <input type="checkbox" checked={selected.includes(id)} onChange={() => toggle(id)} />
+          <input type="checkbox" checked={checked} disabled={!checked && status === 'not-found'}
+            onChange={() => toggle(id)} />
           <strong>{harnessLabel(id)}</strong>
         </label>
-        <HarnessStatusBadge status={report?.status ?? 'not-found'} />
+        <HarnessStatusBadge status={status} />
         {report && report.configPaths.length > 0 && (
           <div className="source-config-list">
             {report.configPaths.map((path) => {
@@ -102,14 +106,16 @@ export function SourcesPage({ radar, onOpenFile }: Props) {
               <div className="source-env-actions">
                 {hasLibrary && <OpenPathButtons dirPath={library?.path} libraryId={libraryId} revealLabel="В папке" />}
                 <button type="button" className="btn btn-sm btn-ghost" onClick={() => setGuideOpen(true)}>
-                  <BookOpen size={14} aria-hidden="true" /> Помощник Radar и настройка
+                  <BookOpen size={14} aria-hidden="true" /> Настройка библиотеки
                 </button>
               </div>
             </div>
           </div>
           <div className="source-card-body">
+            <LibraryHelper setup={radar.setup} compact />
             <LibraryDocsList
-              documents={snapshot?.rulesAndGuides ?? []}
+              documents={rules}
+              hasHiddenRules={rules.length < (snapshot?.rulesAndGuides.length ?? 0)}
               libraryId={libraryId}
               onOpenFile={onOpenFile}
             />
@@ -130,8 +136,22 @@ export function SourcesPage({ radar, onOpenFile }: Props) {
 
       <section className="panel source-settings source-card-solid">
         <div className="source-card-head">
-          <h2 className="panel-title">Агенты</h2>
-          <p className="item-desc">Выбери, чьи плагины, скиллы, правила и MCP показывать в Radar.</p>
+          <div className="badge-row">
+            <h2 className="panel-title">Агенты</h2>
+            <span role="status">
+              <Badge tone="accent">{selection === null ? 'Автовыбор' : 'Вручную'} · {selected.length}</Badge>
+            </span>
+            {selection !== null && (
+              <button type="button" className="btn btn-sm" onClick={() => radar.selectHarnesses(null)}
+                title="Показывать всех агентов, которых найдёт Radar">
+                Вернуть автовыбор
+              </button>
+            )}
+          </div>
+          <p className="item-desc">
+            Выбери, чьи данные показывать в Radar. Общая библиотека видна всегда.
+            Фильтр не меняет сканирование и настройки агентов.
+          </p>
         </div>
         <div className="source-card-body">
           {installedIds.map((id) => renderHarness(id, reports.find((item) => item.id === id)))}
@@ -144,13 +164,14 @@ export function SourcesPage({ radar, onOpenFile }: Props) {
             </details>
           )}
         </div>
-        <div className="source-card-foot">
-          <p className="panel-subtitle">
-            {selected.length
-              ? 'Настройки самих агентов останутся прежними.'
-              : 'Показана только общая библиотека.'}
-          </p>
-        </div>
+        {scan && (
+          <div className="source-card-foot" role="status">
+            <p className="item-desc">
+              Правила {rules.length} · Системные скиллы {scan.stats.builtinSkillCount} ·
+              Плагины {scan.plugins.length} · MCP {scan.mcpServers.length} · Хуки {scan.stats.hookCount ?? 0}
+            </p>
+          </div>
+        )}
       </section>
 
       <section className="panel source-settings source-card-solid">
@@ -197,9 +218,7 @@ export function SourcesPage({ radar, onOpenFile }: Props) {
         </div>
       </section>
 
-      {guideOpen && <HarnessSetupDialog libraryPath={library?.path} helperPath={radar.helperPath}
-        hasHelpers={helpers.length > 0}
-        installed={helpers.some(item => item.name === 'radar-library' && !item.duplicatePath)}
+      {guideOpen && <HarnessSetupDialog libraryPath={library?.path} setup={radar.setup}
         onClose={() => setGuideOpen(false)} />}
     </div>
   );

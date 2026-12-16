@@ -71,6 +71,8 @@ async function main() {
     desktopBrowser(port);
     return;
   }
+  // Only the child that bound this port may claim the launcher's PID file.
+  process.send?.({ listening: port });
   console.log('Skills Radar listening on ' + webAddress(port) + ' · Ctrl+C to stop');
   if (open) desktopBrowser(port);
   const stop = () => {

@@ -1,18 +1,19 @@
 import { execFileSync, spawn } from 'node:child_process';
-import { closeSync, existsSync, readlinkSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isRadarProcess, processExists } from './radar-process.mjs';
 
 const HOST = '127.0.0.1';
 const DEFAULT_PORT = 4387;
 const HEALTH_TIMEOUT_MS = 8000;
 const HEALTH_INTERVAL_MS = 150;
+const STOP_TIMEOUT_MS = 6500; // The server allows active requests up to 5s to finish.
 
 const launcherDir = dirname(fileURLToPath(import.meta.url));
 const repoDir = resolve(launcherDir, '..');
 const version = JSON.parse(readFileSync(join(repoDir, 'package.json'), 'utf8')).version;
 const serverEntry = join(repoDir, 'dist', 'server', 'server', 'index.js');
-const normalizedServerEntry = serverEntry.replace(/\\/g, '/').toLowerCase();
 const webIndex = join(repoDir, 'dist', 'web', 'index.html');
 const windows = process.platform === 'win32';
 const tmpDir = join(repoDir, 'tmp');
@@ -99,42 +100,14 @@ function ensureBuilt() {
 
 function readPidFile() {
   if (!existsSync(pidFile)) return null;
-  const parsed = Number.parseInt(readFileSync(pidFile, 'utf8').trim(), 10);
-  return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
+  const raw = readFileSync(pidFile, 'utf8').trim();
+  return /^[1-9]\d*$/.test(raw) && Number(raw) <= 0x7fffffff ? Number(raw) : null;
 }
 
-function removePidFile() {
+function removePidFile(savedPid) {
   try {
-    if (existsSync(pidFile)) unlinkSync(pidFile);
+    if (savedPid && readPidFile() === savedPid) unlinkSync(pidFile);
   } catch { /* ignore */ }
-}
-
-function inspectProcess(pid) {
-  if (!Number.isInteger(pid) || pid <= 0) return null;
-  if (!windows) {
-    // Works on Linux (/proc) and macOS (ps).
-    try {
-      // On Linux the thread name may be "MainThread", so prefer the executable behind /proc.
-      let name = '';
-      try { name = readlinkSync(`/proc/${pid}/exe`); } catch { /* macOS or no permission */ }
-      if (!name) name = execFileSync('ps', ['-p', String(pid), '-o', 'comm='], { encoding: 'utf8', timeout: 4000 }).trim();
-      const commandLine = execFileSync('ps', ['-p', String(pid), '-o', 'args='], { encoding: 'utf8', timeout: 4000 }).trim();
-      return name && commandLine ? { Name: name.split('/').pop(), CommandLine: commandLine } : null;
-    } catch {
-      return null;
-    }
-  }
-  try {
-    const script = `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; Get-CimInstance Win32_Process -Filter "ProcessId=${pid}" | Select-Object ProcessId,Name,CommandLine | ConvertTo-Json -Compress`;
-    const out = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
-      encoding: 'utf8', windowsHide: true, timeout: 4000,
-    }).trim();
-    if (!out) return null;
-    const parsed = JSON.parse(out);
-    return Array.isArray(parsed) ? parsed[0] : parsed;
-  } catch {
-    return null;
-  }
 }
 
 function findListeningPids(port) {
@@ -178,16 +151,6 @@ function findListeningPids(port) {
   }
 }
 
-function isSkillsRadarProcess(info) {
-  if (!info || typeof info.Name !== 'string' || typeof info.CommandLine !== 'string') return false;
-  const name = info.Name.toLowerCase();
-  if (windows ? name !== 'node.exe' : name !== 'node' && name !== 'nodejs') return false;
-  const cmd = info.CommandLine.replace(/\\/g, '/').toLowerCase();
-  // A different checkout may have its own launcher on another port.
-  return cmd.includes('"' + normalizedServerEntry + '"')
-    || cmd.split(/\s+/).includes(normalizedServerEntry);
-}
-
 async function startCommand(noBrowser) {
   const port = resolvePort();
   const url = `http://${HOST}:${port}`;
@@ -209,25 +172,39 @@ async function startCommand(noBrowser) {
   let child;
   try {
     child = spawn(process.execPath, [serverEntry], {
-      cwd: repoDir, detached: true, windowsHide: true, stdio: ['ignore', logFd, logFd],
+      cwd: repoDir, detached: true, windowsHide: true, stdio: ['ignore', logFd, logFd, 'ipc'],
     });
   } finally {
     closeSync(logFd);
   }
-  if (!child.pid) throw new Error('Failed to start Skills Radar Node process.');
-  writeFileSync(pidFile, `${child.pid}\n`, 'utf8');
+  let listening = false;
+  let failed = false;
+  child.once('error', () => { failed = true; });
+  child.once('message', message => { listening = message?.listening === port; });
   child.unref();
-
-  const deadline = Date.now() + HEALTH_TIMEOUT_MS;
-  while (Date.now() < deadline) {
-    if (compatibleCatalog(await checkHealth(port), version)) {
-      console.log(`Skills Radar started (PID ${child.pid}) on ${url}.`);
-      if (!noBrowser) openAppWindow(url);
-      return;
+  try {
+    const deadline = Date.now() + HEALTH_TIMEOUT_MS;
+    while (Date.now() < deadline) {
+      const exited = failed || child.exitCode !== null || child.signalCode !== null;
+      if (exited || listening) {
+        if (compatibleCatalog(await checkHealth(port), version)) {
+          // A concurrent launch may have won the port. Leave the winner's PID alone.
+          if (listening && !exited) writeFileSync(pidFile, `${child.pid}\n`, 'utf8');
+          console.log(`Skills Radar is running on ${url}.`);
+          if (!noBrowser) openAppWindow(url);
+          return;
+        }
+        if (exited) throw new Error('Skills Radar could not start. Check the port and tmp/radar.log.');
+      }
+      await sleep(HEALTH_INTERVAL_MS);
     }
-    await sleep(HEALTH_INTERVAL_MS);
+    throw new Error(`Skills Radar did not respond on ${url}/api/health within ${HEALTH_TIMEOUT_MS}ms. Check tmp/radar.log.`);
+  } catch (error) {
+    if (child.pid && child.exitCode === null && child.signalCode === null) child.kill();
+    throw error;
+  } finally {
+    if (child.connected) child.disconnect();
   }
-  throw new Error(`Skills Radar did not respond on ${url}/api/health within ${HEALTH_TIMEOUT_MS}ms. Check tmp/radar.log.`);
 }
 
 async function stopCommand() {
@@ -237,31 +214,24 @@ async function stopCommand() {
   if (savedPid) candidates.add(savedPid);
   for (const listeningPid of findListeningPids(port)) candidates.add(listeningPid);
 
-  const stopped = [];
-  for (const pid of candidates) {
-    const info = inspectProcess(pid);
-    if (!isSkillsRadarProcess(info)) continue;
-    try {
-      process.kill(pid);
-      stopped.push(pid);
-    } catch {
-      try {
-        execFileSync('taskkill.exe', ['/PID', String(pid), '/F'], { windowsHide: true, stdio: 'ignore' });
-        stopped.push(pid);
-      } catch { /* process already exited */ }
+  const pid = [...candidates].find(value => isRadarProcess(value, serverEntry));
+  if (!pid) {
+    if ([...candidates].some(processExists) || await checkHealth(port)) {
+      throw new Error('Cannot verify a Skills Radar process for this folder. No process was stopped.');
     }
-  }
-  removePidFile();
-
-  if (stopped.length === 0) {
+    removePidFile(savedPid);
     console.log('Skills Radar is not running.');
     return;
   }
-  const deadline = Date.now() + 3000;
-  while (Date.now() < deadline && await checkHealth(port)) {
-    await sleep(100);
+
+  process.kill(pid);
+  const deadline = Date.now() + STOP_TIMEOUT_MS;
+  while (Date.now() < deadline && processExists(pid)) await sleep(HEALTH_INTERVAL_MS);
+  if (processExists(pid) || await checkHealth(port)) {
+    throw new Error('Could not confirm Skills Radar shutdown. Check tmp/radar.log.');
   }
-  console.log(`Skills Radar stopped (PID ${stopped.join(', ')}).`);
+  removePidFile(savedPid);
+  console.log('Skills Radar stopped (PID ' + pid + ').');
 }
 
 const [action = 'start', ...rest] = process.argv.slice(2);

@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import type { HelperSetup } from '../../../shared/helperPrompt.js';
+import { LibraryHelper } from '../components/LibraryHelper.js';
 import type { NoteKey, ScanSnapshot } from '../../../shared/contracts/index.js';
 import { tagKey } from '../../../shared/tags.js';
 import { ActiveTagChips } from '../components/TagMultiSelect.js';
@@ -12,8 +14,8 @@ import type { Go } from '../state/useNavigation.js';
 import { useViewMode } from '../state/usePreference.js';
 import {
   availableCatalogTags, buildPluginTabs, buildSkillTabs, catalogAlternative, defaultPluginScope,
-  emptyFilters, filterPlugins, filterSkills, initialCatalogVisit, matchesCategory, matchesSkillScope, pluginFilterOptions,
-  scenarioModeOptions, skillCategories, toggleCatalogTag, type CatalogFilterCriteria, type CatalogVisit, type SkillSourceTab,
+  emptyFilters, filterPlugins, initialCatalogVisit, matchesCategory, matchesSkillScope, pluginFilterOptions, skillResults,
+  scenarioModeOptions, skillCategories, skillLanding, toggleCatalogTag, type CatalogFilterCriteria, type CatalogVisit, type SkillSourceTab,
 } from '../utils/catalogFilter.js';
 import '../styles/library.css';
 
@@ -29,6 +31,7 @@ interface CatalogPageProps extends SkillLinks {
   initialScope?: SkillSourceTab;
   rememberSkill: (id: string, scope: SkillSourceTab) => void;
   libraryId?: string;
+  setup?: HelperSetup;
   onGo: Go;
   onClearQuery: () => void;
   onOpenFile: (path: string, title: string, noteKey?: NoteKey) => void;
@@ -39,7 +42,7 @@ interface CatalogPageProps extends SkillLinks {
 const lastVisits = new Map<string, CatalogVisit>();
 
 export function CatalogPage({
-  scan, tab, query, libraryId, freshSearch, targetId, onGo, onClearQuery, onOpenFile, onNotify,
+  scan, tab, query, libraryId, setup, freshSearch, targetId, onGo, onClearQuery, onOpenFile, onNotify,
   playbooks, openCollection, openSkill, rememberSkill, initialScope, historyVisit, rememberCatalog,
 }: CatalogPageProps) {
   const [preference, setViewMode] = useViewMode('skills-radar-catalog-view', 'browse');
@@ -48,17 +51,18 @@ export function CatalogPage({
   const section = [libraryId ?? 'default', tab, ...scan.harnesses.map((item) => item.id)].join(':');
   const isSkills = tab === 'skills';
   const notes = scan.notes.notes;
-  const defaultScope = isSkills ? 'mine' : defaultPluginScope(scan.plugins);
+  const landing = skillLanding(scan.skills);
+  const defaultScope = isSkills ? (query.trim() ? 'mine' : landing.scope) : defaultPluginScope(scan.plugins);
   const [visit, setVisit] = useState<CatalogVisit>(() => {
     if (historyVisit?.section === section) return historyVisit;
     const saved = freshSearch ? undefined : lastVisits.get(section);
     const target = targetId ? (isSkills ? scan.skills : scan.plugins).find(item => item.id === targetId) : undefined;
     const start = !isSkills && freshSearch && query.trim() ? 'all' : defaultScope;
-    return initialCatalogVisit(section, start, saved, target, initialScope, notes);
+    return initialCatalogVisit(section, start, saved, target, initialScope, notes, scan.skills, query);
   });
   useEffect(() => rememberCatalog(visit), [rememberCatalog, visit]);
 
-  const skillTabs = isSkills ? buildSkillTabs(scan.skills) : [];
+  const skillTabs = isSkills ? buildSkillTabs(scan.skills, '', query) : [];
   const pluginTabs = isSkills ? [] : buildPluginTabs(scan.plugins);
   const allTabs = isSkills ? skillTabs : pluginTabs;
   const activeTab = allTabs.find(item => item.id === visit.scope) ?? allTabs.find(item => item.id === defaultScope);
@@ -66,30 +70,32 @@ export function CatalogPage({
   const skillScope = skillTabs.find(item => item.id === currentScope)?.id ?? 'mine';
   const pluginScope = pluginTabs.find(item => item.id === currentScope)?.id ?? 'all';
   const { filters } = visit;
-  const categories = isSkills ? skillCategories(scan.skills, skillScope, filters.category) : [];
+  const categories = isSkills ? skillCategories(scan.skills, skillScope, filters.category, query) : [];
   const pluginOptions = pluginFilterOptions(isSkills ? [] : scan.plugins, pluginScope, filters);
   const category = categories.some(item => item.value === filters.category) ? filters.category : '';
   const modes = isSkills ? scenarioModeOptions(scan.skills, skillScope, category) : [];
   const inScope = isSkills
-    ? scan.skills.filter(s => matchesSkillScope(s, skillScope) && matchesCategory(s, category))
+    ? scan.skills.filter(s => matchesSkillScope(s, skillScope, query) && matchesCategory(s, category))
     : pluginOptions.items.filter(p =>
       (!pluginOptions.criteria.pluginHarness || p.harnessId === pluginOptions.criteria.pluginHarness)
       && (!pluginOptions.criteria.pluginGroup || p.group === pluginOptions.criteria.pluginGroup));
   const options = availableCatalogTags(inScope, notes);
   const effectiveFilters: CatalogFilterCriteria = {
     ...filters, ...pluginOptions.criteria, category,
+    withoutScenarios: skillScope === 'skill' && filters.withoutScenarios,
     scenarioMode: modes.some(item => item.value === filters.scenarioMode) ? filters.scenarioMode : '',
     tags: options.filter(tag => filters.tags.some(item => tagKey(item) === tagKey(tag))),
   };
-  const tabs = effectiveFilters.category ? buildSkillTabs(scan.skills, effectiveFilters.category) : allTabs;
-  const skills = isSkills ? filterSkills(scan, effectiveFilters, query, skillScope) : [];
+  const tabs = effectiveFilters.category ? buildSkillTabs(scan.skills, effectiveFilters.category, query) : allTabs;
+  const results = isSkills ? skillResults(scan, effectiveFilters, query, skillScope) : undefined;
+  const skills = results?.skills ?? [];
   const plugins = isSkills ? [] : filterPlugins(scan, effectiveFilters, query, pluginScope);
   const count = skills.length + plugins.length;
   const total = tabs.find(item => item.id === currentScope)?.count ?? 0;
   const alternative = !count && catalogAlternative(scan, currentScope, effectiveFilters, query);
   const active = effectiveFilters.tags.length + [
     effectiveFilters.category, effectiveFilters.scenarioMode, effectiveFilters.pluginHarness,
-    effectiveFilters.pluginGroup, effectiveFilters.enabledOnly,
+    effectiveFilters.pluginGroup, effectiveFilters.enabledOnly, effectiveFilters.withoutScenarios,
   ].filter(Boolean).length;
 
   function update(patch: Partial<CatalogVisit>) {
@@ -109,7 +115,7 @@ export function CatalogPage({
   function openTableSkill(id: string) {
     if (id !== targetId) return openSkill(id, skillScope, query);
     // A repeat click has the same history target and will not remount the page.
-    update({ selected: id });
+    update({ selected: id, selectedQuery: query });
     setShowTarget(true);
   }
 
@@ -122,8 +128,10 @@ export function CatalogPage({
         aria-pressed={currentScope === id}
         onClick={() => {
           if (id === currentScope) return;
-          const filters = id === 'mine' || id === 'scenario' ? effectiveFilters : { ...effectiveFilters, scenarioMode: '' as const };
-          update({ scope: id, selected: undefined, filters });
+          update({ scope: id, selected: undefined, filters: {
+            ...effectiveFilters, withoutScenarios: false,
+            scenarioMode: id === 'mine' || id === 'scenario' ? effectiveFilters.scenarioMode : '',
+          } });
         }}
       >
         {label} ({count})
@@ -136,7 +144,7 @@ export function CatalogPage({
   }
 
   function resetAll() {
-    update({ scope: isSkills ? 'mine' : 'all', selected: undefined, filters: emptyFilters });
+    update({ scope: isSkills ? landing.scope : 'all', selected: undefined, filters: emptyFilters });
     if (query) onClearQuery();
   }
 
@@ -145,7 +153,7 @@ export function CatalogPage({
   const actions = { libraryId, activeTags: effectiveFilters.tags, onToggleTag: toggleTag, onOpenFile };
   const skillActions = {
     ...actions,
-    onCopiedCommand: (text: string) => onNotify(`Скопировано: «${text}»`),
+    onCopiedCommand: (text: string) => onNotify(text.length > 70 ? 'Запрос скопирован. Вставь его в чат с агентом.' : `Скопировано «${text}»`),
   };
   const browseKey = JSON.stringify([section, currentScope, query]);
   const tableKey = JSON.stringify([section, currentScope, query, effectiveFilters]);
@@ -164,6 +172,7 @@ export function CatalogPage({
           )}
         </div>
       )}
+      {isSkills && currentScope === 'radar' && <LibraryHelper setup={setup} compact />}
       <FilterBar
         count={count}
         total={total}
@@ -178,6 +187,7 @@ export function CatalogPage({
           tab={tab}
           categories={categories}
           modes={modes}
+          withoutScenarioCount={results?.withoutScenarios}
           {...pluginOptions.controls}
           options={options}
           hasQuery={Boolean(query.trim())}
@@ -190,7 +200,7 @@ export function CatalogPage({
           <p className="empty-state-title">{isSkills ? emptyTitle : 'Плагины не найдены'}</p>
           {isSkills && !query && !active && (skillScope === 'scenario' ? (
             <p>Агент может пометить сценарий в <code>SKILL.md</code>. Для этого в разделе <code>metadata</code> укажи <code>radar-type: scenario</code>.</p>
-          ) : !scan.skills.some(skill => skill.origin === 'global') && (
+          ) : landing.empty && (
             <p>Помести папку с <code>SKILL.md</code> в <code>~/.agents/skills/</code> и нажми «Обновить».</p>
           ))}
           {effectiveFilters.enabledOnly && pluginOptions.items.some(plugin => plugin.isEnabled === null) ? (
@@ -205,7 +215,8 @@ export function CatalogPage({
             )}
             {!alternative && (active > 0 || query.trim() || currentScope !== defaultScope) && (
               <button type="button" className="btn btn-sm" onClick={resetAll}>
-                {isSkills ? 'Показать все скиллы и сценарии' : 'Показать все плагины'}
+                {!isSkills ? 'Показать все плагины' : landing.scope === 'radar'
+                  ? 'Показать помощников Radar' : 'Показать все скиллы и сценарии'}
               </button>
             )}
           </div>
@@ -215,8 +226,9 @@ export function CatalogPage({
           key={browseKey}
           scan={scan}
           skills={skills}
-          selectedId={visit.selected}
-          onPick={selected => update({ selected })}
+          grouped={results?.grouped}
+          selectedId={!query.trim() || visit.selected === targetId || visit.selectedQuery === query ? visit.selected : undefined}
+          onPick={selected => update({ selected, selectedQuery: query })}
           plugins={plugins}
           onGo={onGo}
           {...skillActions}
@@ -228,7 +240,7 @@ export function CatalogPage({
       ) : (
         <ResultList key={tableKey} count={count}>
           {({ start, end }, scrollRef) => (isSkills ? (
-            <SkillTable openSkill={openTableSkill} scrollRef={scrollRef}
+            <SkillTable openSkill={openTableSkill} scrollRef={scrollRef} grouped={results?.grouped}
               skills={skills.slice(start, end)} notes={notes} {...skillActions} />
           ) : (
             <PluginTable scan={scan} scrollRef={scrollRef} plugins={plugins.slice(start, end)} notes={notes} {...actions} />

@@ -5,7 +5,7 @@ import { sep } from 'node:path';
 import test, { type TestContext } from 'node:test';
 
 import type {
-  ApiErrorResponse, FileViewResponse, HealthResponse,
+  ApiErrorResponse, FileViewResponse, HealthResponse, LibrariesResponse,
   PlaybooksResponse, ProjectsResponse, ScanSnapshot, SummaryResponse,
 } from '../../shared/contracts/index.js';
 import { loadConfig } from '../config/loadConfig.js';
@@ -88,10 +88,15 @@ test('API returns loopback health, sanitized config, cached scan and read-only r
   assert.equal(compatibleCatalog({ ...health, catalogSchema: undefined }, manifest.version), false);
   assert.equal(compatibleCatalog({ ...health, catalogSchema: 1 }, manifest.version), false);
   assert.equal(compatibleCatalog({ ...health, catalogSchema: 2 }, manifest.version), false);
+  assert.equal(compatibleCatalog({ ...health, catalogSchema: 3 }, manifest.version), false);
   assert.equal(compatibleCatalog(health, 'old'), false);
-  const { helperPath } = await get<{ helperPath: string }>('/api/libraries');
-  assert.ok(helperPath.endsWith(['resources', 'skills', 'radar-library', 'SKILL.md'].join(sep)));
-  assert.equal((await fetch(base + fileQuery(helperPath))).status, 403);
+  const { bundledHelpers = [], inbox } = await get<LibrariesResponse>('/api/libraries');
+  assert.equal(inbox?.status, 'missing');
+  assert.deepEqual(bundledHelpers.map(helper => helper.name), ['kit-curator', 'library-care']);
+  for (const helper of bundledHelpers) {
+    assert.ok(helper.filePath.endsWith(['resources', 'skills', helper.name, 'SKILL.md'].join(sep)));
+    assert.equal((await fetch(base + fileQuery(helper.filePath))).status, 403);
+  }
   assert.equal(health.host, '127.0.0.1');
   assert.equal(health.port, port);
   const config = await get<{ security: Record<string, unknown> }>('/api/config');

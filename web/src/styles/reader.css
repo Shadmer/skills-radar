@@ -77,6 +77,10 @@
 .home-mast code { overflow-wrap: anywhere; }
 .home-label { font-weight: 550; font-size: var(--text-lg); margin: 0 0 14px; }
 .home-library { min-width: 0; }
+.home-starter { max-width: 940px; }
+.home-starter .home-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); }
+.home-starter > p { margin: -6px 0 16px; }
+.home-foot > span { font-size: var(--text-sm); color: var(--ink-secondary); }
 .home-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, clamp(300px, 22vw, 430px)), 1fr));
