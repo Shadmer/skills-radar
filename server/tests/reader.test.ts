@@ -97,6 +97,17 @@ test('an archive and a personal kit with the same slug get different commands an
   assert.doesNotMatch(collectionCommand(kits[0]), /SKILLS/);
 });
 
+test('a mixed-case kit marker allows its reference only while the marker is a single regular file', async t => {
+  const { config, at, write } = await makeFixture(t);
+  const marker = at('agents', 'kits', 'web', 'Kit.MD');
+  const reference = at('agents', 'kits', 'web', 'references', 'guide.md');
+  await write(marker, '# Personal');
+  await write(reference, '# Guide');
+  assert.equal((await guardFile(config, reference)).canonical, reference);
+  await link(marker, at('other.md'));
+  await assert.rejects(guardFile(config, reference), { code: 'PATH_NOT_ALLOWED' });
+});
+
 test('favorite preferences handle unknown storage, repeated keys and multiple types without executing stored data', () => {
   assert.deepEqual(parseFavorites(null), []);
   assert.deepEqual(parseFavorites('{bad'), []);

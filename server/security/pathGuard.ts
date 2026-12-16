@@ -240,8 +240,9 @@ function checkNames(config: RadarConfig, path: string): void {
 }
 
 export async function verifyRegularKitMarker(marker: string | undefined): Promise<void> {
-  // Match the scanner's case-insensitive KIT.md convention on case-sensitive volumes too.
-  if (marker && !windows && !await fileInfo(marker)) {
+  // Use the spelling on disk. On macOS, lstat("KIT.md") can succeed for "kit.md"
+  // while realpath returns the lowercase name. Keep the full canonical path check below.
+  if (marker && !windows) {
     const dir = dirname(marker);
     const matches = (await listEntries(dir, [], 'kits')).filter(entry => /^kit\.md$/i.test(entry.name));
     if (matches.length === 1) marker = join(dir, matches[0].name);
