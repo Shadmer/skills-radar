@@ -1,5 +1,5 @@
 import { execFileSync, spawn } from 'node:child_process';
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, readlinkSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -14,6 +14,7 @@ const version = JSON.parse(readFileSync(join(repoDir, 'package.json'), 'utf8')).
 const serverEntry = join(repoDir, 'dist', 'server', 'server', 'index.js');
 const normalizedServerEntry = serverEntry.replace(/\\/g, '/').toLowerCase();
 const webIndex = join(repoDir, 'dist', 'web', 'index.html');
+const windows = process.platform === 'win32';
 const tmpDir = join(repoDir, 'tmp');
 const pidFile = join(tmpDir, 'radar.pid');
 const logFile = join(tmpDir, 'radar.log');
@@ -63,6 +64,13 @@ function findEdgeExecutable() {
 }
 
 function openAppWindow(url) {
+  if (!windows) {
+    const tool = process.platform === 'darwin' ? '/usr/bin/open' : 'xdg-open';
+    const child = spawn(tool, [url], { detached: true, stdio: 'ignore' });
+    child.once('error', () => console.log(`Open ${url} in your browser.`));
+    child.unref();
+    return;
+  }
   const edgeExe = findEdgeExecutable();
   if (edgeExe) {
     const child = spawn(edgeExe, [`--app=${url}`], { detached: true, stdio: 'ignore' });
@@ -77,9 +85,13 @@ function ensureBuilt() {
   const schema = join(repoDir, 'dist', 'server', 'shared', 'catalogSchema.js');
   if (existsSync(serverEntry) && existsSync(webIndex) && existsSync(schema)) return;
   console.log('Building Skills Radar production bundle...');
-  execFileSync('cmd.exe', ['/c', 'npm', 'run', 'build'], {
-    cwd: repoDir, stdio: 'inherit', windowsHide: true,
-  });
+  if (windows) {
+    execFileSync('cmd.exe', ['/c', 'npm', 'run', 'build'], {
+      cwd: repoDir, stdio: 'inherit', windowsHide: true,
+    });
+  } else {
+    execFileSync('npm', ['run', 'build'], { cwd: repoDir, stdio: 'inherit' });
+  }
   if (!existsSync(serverEntry) || !existsSync(webIndex) || !existsSync(schema)) {
     throw new Error('Missing Radar server, catalog schema or web bundle after build.');
   }
@@ -99,6 +111,19 @@ function removePidFile() {
 
 function inspectProcess(pid) {
   if (!Number.isInteger(pid) || pid <= 0) return null;
+  if (!windows) {
+    // Works on Linux (/proc) and macOS (ps).
+    try {
+      // On Linux the thread name may be "MainThread", so prefer the executable behind /proc.
+      let name = '';
+      try { name = readlinkSync(`/proc/${pid}/exe`); } catch { /* macOS or no permission */ }
+      if (!name) name = execFileSync('ps', ['-p', String(pid), '-o', 'comm='], { encoding: 'utf8', timeout: 4000 }).trim();
+      const commandLine = execFileSync('ps', ['-p', String(pid), '-o', 'args='], { encoding: 'utf8', timeout: 4000 }).trim();
+      return name && commandLine ? { Name: name.split('/').pop(), CommandLine: commandLine } : null;
+    } catch {
+      return null;
+    }
+  }
   try {
     const script = `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; Get-CimInstance Win32_Process -Filter "ProcessId=${pid}" | Select-Object ProcessId,Name,CommandLine | ConvertTo-Json -Compress`;
     const out = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
@@ -113,6 +138,27 @@ function inspectProcess(pid) {
 }
 
 function findListeningPids(port) {
+  if (!windows) {
+    const pids = new Set();
+    // lsof is standard on macOS; ss comes with Linux iproute2. The PID file covers the usual case anyway.
+    try {
+      const out = execFileSync('lsof', ['-nP', '-t', `-iTCP@${HOST}:${port}`, '-sTCP:LISTEN'], {
+        encoding: 'utf8', timeout: 4000, stdio: ['ignore', 'pipe', 'ignore'],
+      });
+      for (const value of out.split(/\s+/)) {
+        const pid = Number.parseInt(value, 10);
+        if (Number.isInteger(pid) && pid > 0) pids.add(pid);
+      }
+      return [...pids];
+    } catch { /* try ss */ }
+    try {
+      const out = execFileSync('ss', ['-ltnpH', `sport = :${port}`], {
+        encoding: 'utf8', timeout: 4000, stdio: ['ignore', 'pipe', 'ignore'],
+      });
+      for (const match of out.matchAll(/pid=(\d+)/g)) pids.add(Number.parseInt(match[1], 10));
+    } catch { /* rely on the PID file */ }
+    return [...pids];
+  }
   try {
     const out = execFileSync('netstat.exe', ['-ano', '-p', 'TCP'], {
       encoding: 'utf8', windowsHide: true, timeout: 4000,
@@ -134,7 +180,8 @@ function findListeningPids(port) {
 
 function isSkillsRadarProcess(info) {
   if (!info || typeof info.Name !== 'string' || typeof info.CommandLine !== 'string') return false;
-  if (info.Name.toLowerCase() !== 'node.exe') return false;
+  const name = info.Name.toLowerCase();
+  if (windows ? name !== 'node.exe' : name !== 'node' && name !== 'nodejs') return false;
   const cmd = info.CommandLine.replace(/\\/g, '/').toLowerCase();
   // A different checkout may have its own launcher on another port.
   return cmd.includes('"' + normalizedServerEntry + '"')
@@ -148,7 +195,7 @@ async function startCommand(noBrowser) {
   ensureBuilt();
   const { compatibleCatalog } = await import('../dist/server/shared/catalogSchema.js');
   if (existing && !compatibleCatalog(existing, version)) {
-    console.error('An incompatible version or catalog of Skills Radar is running. Stop it with its own launcher/stop-radar.cmd first.');
+    console.error('An incompatible version or catalog of Skills Radar is running. Stop it with its own launcher first.');
     process.exitCode = 2;
     return;
   }

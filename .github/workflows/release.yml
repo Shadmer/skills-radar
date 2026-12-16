@@ -22,6 +22,9 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
       - run: npm ci
       - run: npm test
       - run: npm run package
@@ -44,6 +47,9 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
@@ -63,5 +69,5 @@ jobs:
             if ($line -notmatch '^[a-f0-9]{64}  (skills-radar-[a-z0-9.-]+)$') { throw 'Invalid manifest' }
             "dist/packages/$v/$($Matches[1])"
           })
-          if ($assets.Count -ne 3) { throw 'Expected three archives' }
+          if ($assets.Count -ne 7) { throw 'Expected seven archives' }
           gh release create "v$v" @assets $sums --draft --target "$env:GITHUB_SHA" --title "Skills Radar v$v" --notes-file $notes

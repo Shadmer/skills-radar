@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createServer } from 'node:http';
 import { promisify } from 'node:util';
+import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -62,8 +63,13 @@ try {
   } else if (process.platform !== 'win32' || process.env.RADAR_TEST_POSIX === '1') {
     const [command, ...args] = process.platform === 'win32'
       ? ['sh', 'launcher/start-radar.sh'] : ['./launcher/start-radar.sh'];
-    const probe = promisify(execFile)(command, [...args, '--no-browser'], { cwd: folder, timeout: 8000 });
-    await assert.rejects(probe, { code: 1, stderr: /port is busy/ });
+    // A cross-built package may bundle Node.js for another CPU or OS; then this host cannot run its launcher.
+    const bundled = join(folder, 'runtime/bin/node');
+    const runnable = !existsSync(bundled) || await promisify(execFile)(bundled, ['--version'], { timeout: 8000 }).then(() => true, () => false);
+    if (runnable) {
+      const probe = promisify(execFile)(command, [...args, '--no-browser'], { cwd: folder, timeout: 8000 });
+      await assert.rejects(probe, { code: 1, stderr: /port is busy/ });
+    }
   }
   const books = await (await get('/api/playbooks')).json();
   const scan = await (await get('/api/scan')).json();
